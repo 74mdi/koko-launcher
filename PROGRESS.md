@@ -60,3 +60,7 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Key comes from `KOKO_CURSEFORGE_KEY` or the settings file.
 - Tested: 5 parser/selection unit tests.
 - **Pending the owner's CurseForge API key:** the live test `curseforge_search_and_plan` in `koko-core/tests/live.rs` (ignored). No real CurseForge request has been made. No UI toggle yet.
+
+## Worlds and screenshots
+
+- `koko worlds|backup|screenshots` and a "worlds" tab in the window. Tested: unit test, CLI run on a fake world, window run under Xvfb (screenshot captured). Screenshots are listed by file name, no thumbnails yet. The backup button's result note is not verified visually.
