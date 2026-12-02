@@ -19,12 +19,19 @@ async fn main() {
     let layout = Layout::new(&root);
     let dl = Downloader::new(12, "koko-launcher-smoke").unwrap();
     let installer = Installer::new(layout.clone(), dl);
-    let mut cfg = InstanceConfig::new("smoke", &ver, Loader::default());
+    let loader = match std::env::var("SMOKE_FABRIC") {
+        Ok(v) => Loader {
+            kind: koko_core::LoaderKind::Fabric,
+            version: v,
+        },
+        Err(_) => Loader::default(),
+    };
+    let mut cfg = InstanceConfig::new("smoke", &ver, loader);
     cfg.max_mem_mb = Some(512);
     let inst = match Instance::list(&layout.instances())
         .into_iter()
         .flatten()
-        .find(|i| i.config.mc_version == ver)
+        .find(|i| i.config.mc_version == ver && i.config.loader.kind == cfg.loader.kind)
     {
         Some(i) => i,
         None => Instance::create(&layout.instances(), cfg).unwrap(),

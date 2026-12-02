@@ -28,3 +28,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - [x] `koko-core::mrpack`: import (index, overrides, client-overrides, downloads with hash check, path safety) and export. 3 tests (**tested**, not against a real downloaded pack yet).
 - [x] `koko-core::prism`: import of Prism and MultiMC instances (`instance.cfg`, `mmc-pack.json`, groups). 3 tests against a hand-made instance (**tested**, not against a real Prism install).
 - [x] `koko-core::settings`: settings file with the offline master switch and per-purpose network switches. 3 tests (**tested**).
+
+## Accounts, platform, CLI (2026-12-02)
+
+- koko-core accounts store (SecretStore trait, memory store): tested (2 unit tests).
+- koko-platform (data dir, OS keychain via keyring, open folder/url): compile-only, keychain never run against a real keyring.
+- koko-cli (`koko`): create, list, versions, mods add/search/list, import/export mrpack, ping run live and work. `login` and `launch` need a Microsoft account and have never run live. Real Fabric 1.21.4 launch via the core smoke example reaches GLFW init, then stops for lack of a display.
