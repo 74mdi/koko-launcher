@@ -19,12 +19,21 @@ async fn main() {
     let layout = Layout::new(&root);
     let dl = Downloader::new(12, "koko-launcher-smoke").unwrap();
     let installer = Installer::new(layout.clone(), dl);
-    let loader = match std::env::var("SMOKE_FABRIC") {
-        Ok(v) => Loader {
-            kind: koko_core::LoaderKind::Fabric,
-            version: v,
-        },
-        Err(_) => Loader::default(),
+    // SMOKE_LOADER=fabric|quilt|forge|neoforge picks the newest stable build of that loader.
+    let loader = match std::env::var("SMOKE_LOADER").ok().as_deref() {
+        Some(name) => {
+            let kind = match name {
+                "fabric" => koko_core::LoaderKind::Fabric,
+                "quilt" => koko_core::LoaderKind::Quilt,
+                "forge" => koko_core::LoaderKind::Forge,
+                _ => koko_core::LoaderKind::Neoforge,
+            };
+            let v = installer.loader_versions(kind, &ver).await.unwrap();
+            let version = v.iter().find(|(_, st)| *st).unwrap_or(&v[0]).0.clone();
+            eprintln!("loader {name} {version}");
+            Loader { kind, version }
+        }
+        None => Loader::default(),
     };
     let mut cfg = InstanceConfig::new("smoke", &ver, loader);
     cfg.max_mem_mb = Some(512);

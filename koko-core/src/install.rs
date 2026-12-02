@@ -122,7 +122,7 @@ impl Installer {
         VersionJson::parse(&std::fs::read_to_string(&path)?).map_err(meta)
     }
 
-    /// Loader versions for a Minecraft version, newest first. Fabric and Quilt only for now.
+    /// Loader versions for a Minecraft version, newest first. Fabric, Quilt, Forge and NeoForge.
     pub async fn loader_versions(
         &self,
         kind: LoaderKind,
@@ -132,11 +132,8 @@ impl Installer {
             LoaderKind::Fabric => &self.endpoints.fabric_meta,
             LoaderKind::Quilt => &self.endpoints.quilt_meta,
             LoaderKind::Vanilla => return Ok(Vec::new()),
-            other => {
-                return Err(CoreError::Invalid(format!(
-                    "{} versions are not supported yet",
-                    other.label()
-                )))
+            LoaderKind::Forge | LoaderKind::Neoforge => {
+                return crate::forge::versions(&self.dl, kind, mc).await
             }
         };
         let text = self
@@ -159,11 +156,21 @@ impl Installer {
             LoaderKind::Vanilla => return Ok(vanilla),
             LoaderKind::Fabric => &self.endpoints.fabric_meta,
             LoaderKind::Quilt => &self.endpoints.quilt_meta,
-            other => {
-                return Err(CoreError::Invalid(format!(
-                    "{} is not supported yet",
-                    other.label()
-                )))
+            LoaderKind::Forge | LoaderKind::Neoforge => {
+                if loader.version.is_empty() {
+                    return Err(CoreError::Invalid("pick a loader version".into()));
+                }
+                let id = crate::forge::ensure_installed(
+                    &self.layout,
+                    &self.dl,
+                    loader.kind,
+                    mc,
+                    &loader.version,
+                )
+                .await?;
+                let text = std::fs::read_to_string(self.layout.version_json(&id))?;
+                let profile = VersionJson::parse(&text).map_err(meta)?;
+                return Ok(profile.merged_over(vanilla));
             }
         };
         if loader.version.is_empty() {
