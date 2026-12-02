@@ -34,3 +34,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - koko-core accounts store (SecretStore trait, memory store): tested (2 unit tests).
 - koko-platform (data dir, OS keychain via keyring, open folder/url): compile-only, keychain never run against a real keyring.
 - koko-cli (`koko`): create, list, versions, mods add/search/list, import/export mrpack, ping run live and work. `login` and `launch` need a Microsoft account and have never run live. Real Fabric 1.21.4 launch via the core smoke example reaches GLFW init, then stops for lack of a display.
+
+## Window (2026-12-02)
+
+- koko-ui and koko-client (`koko-launcher` binary): instance list, create instance, play with a live console and download progress, mod list with enable/disable, Modrinth search and install, per-instance memory and JVM args, account page (Microsoft device code), settings (client id), dark/light.
+- Run for real under a virtual X display with tiny-skia, screenshots taken from that window: play, mods and new-instance screens render. Sign-in and Play from the window have never run (no Azure client id). Mod search/install from the window is untested; the same core calls ran live from the CLI.
+- design/tokens.json drives the theme through the generated tokens_iced.rs; `gen.py --check` runs in CI.

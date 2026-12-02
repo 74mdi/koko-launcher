@@ -1,7 +1,6 @@
 use crate::design::{self, palette, Palette, Theme as DTheme};
 use crate::icons::{icon, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
 use crate::style::{button_style, field_style, fill, panel, Kind};
-use iced::font::Weight;
 use iced::widget::{
     button, column, container, pick_list, progress_bar, row, scrollable, space, text, text_input,
     Column,
@@ -24,10 +23,6 @@ use tokio::sync::Notify;
 const FONT_REGULAR: &[u8] = include_bytes!("../../design/fonts/PaperMono-Regular.subset.ttf");
 const FONT_MEDIUM: &[u8] = include_bytes!("../../design/fonts/PaperMono-Medium.subset.ttf");
 const FAMILY: Font = Font::with_name("Paper Mono");
-const MEDIUM: Font = Font {
-    weight: Weight::Medium,
-    ..Font::with_name("Paper Mono")
-};
 /// Lines of game output kept for the console.
 const LOG_LIMIT: usize = 3000;
 
@@ -603,7 +598,7 @@ fn label<'a>(p: &'static Palette, s: impl text::IntoFragment<'a>) -> iced::widge
 }
 
 fn heading<'a>(p: &'static Palette, s: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
-    text(s).size(design::TEXT_XL).color(p.ink).font(MEDIUM)
+    text(s).size(design::TEXT_XL).color(p.ink)
 }
 
 fn btn<'a>(
@@ -701,7 +696,7 @@ impl App {
         container(
             column![
                 row![
-                    text("koko").size(design::TEXT_LG).font(MEDIUM).color(p.ink),
+                    text("koko").size(design::TEXT_LG).color(p.ink),
                     space().width(Fill),
                     button(icon(PLUS, design::SIZE_ICON, p.ink))
                         .on_press(Msg::NewToggle)
@@ -949,7 +944,6 @@ impl App {
                 c = c.push(
                     text(code.user_code.as_str())
                         .size(design::TEXT_DISPLAY)
-                        .font(MEDIUM)
                         .color(p.ink),
                 );
                 c = c.push(label(p, "waiting for you to finish in the browser"));
