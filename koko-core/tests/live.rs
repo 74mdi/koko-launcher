@@ -120,3 +120,28 @@ async fn real_server_ping() {
     );
     assert!(st.max > 0);
 }
+
+/// Pending: needs a CurseForge API key from the owner. Run with
+/// `KOKO_CURSEFORGE_KEY=... cargo test -p koko-core --test live -- --ignored curseforge`.
+#[tokio::test]
+#[ignore = "needs a CurseForge API key (pending)"]
+async fn curseforge_search_and_plan() {
+    let key = std::env::var("KOKO_CURSEFORGE_KEY").unwrap();
+    let dl = koko_download::Downloader::new(4, "koko-launcher-test").unwrap();
+    let cf = koko_core::curseforge::CurseForge::new(dl, &key).unwrap();
+    let hits = cf
+        .search("jade", koko_core::LoaderKind::Fabric, Some("1.21.4"))
+        .await
+        .unwrap();
+    assert!(!hits.is_empty());
+    let plan = cf
+        .plan_install(
+            hits[0].id,
+            koko_core::LoaderKind::Fabric,
+            "1.21.4",
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    assert!(!plan.is_empty());
+}

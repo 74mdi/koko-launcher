@@ -67,7 +67,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ModsCmd,
     },
-    /// Import a Prism or MultiMC instance folder, or a .mrpack.
+    /// Import a Prism or MultiMC instance folder, a .mrpack, or a CurseForge pack zip.
     Import { path: PathBuf },
     /// Export an instance as a .mrpack.
     Export { name: String, out: PathBuf },
@@ -89,6 +89,19 @@ enum ModsCmd {
     Add {
         instance: String,
         project: String,
+    },
+    /// Search CurseForge (needs an API key, see `koko --help`).
+    CfSearch {
+        query: String,
+        #[arg(long)]
+        mc: Option<String>,
+        #[arg(long)]
+        loader: Option<String>,
+    },
+    /// Install a CurseForge mod by its numeric id, with its required dependencies.
+    CfAdd {
+        instance: String,
+        mod_id: u64,
     },
 }
 
@@ -259,7 +272,13 @@ async fn run(cli: Cli) -> R<()> {
         }
         Cmd::Mods { cmd } => mods(&layout, &settings, cmd).await?,
         Cmd::Import { path } => {
-            let inst = if path.extension().is_some_and(|e| e == "mrpack") {
+            let inst = if koko_core::mrpack::is_curseforge_pack(&path) {
+                let cf = koko_core::curseforge::CurseForge::new(
+                    downloader(&settings)?,
+                    &settings.curseforge_key(),
+                )?;
+                cf.import_pack(&path, &layout.instances(), None).await?
+            } else if path.extension().is_some_and(|e| e == "mrpack") {
                 koko_core::mrpack::import(&path, &layout.instances(), &downloader(&settings)?, None)
                     .await?
             } else {
@@ -289,6 +308,55 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
         return Err("mod APIs are switched off in settings".into());
     }
     match cmd {
+        ModsCmd::CfSearch { query, mc, loader } => {
+            let cf = koko_core::curseforge::CurseForge::new(
+                downloader(settings)?,
+                &settings.curseforge_key(),
+            )?;
+            let kind = match loader {
+                Some(l) => loader_kind(&l)?,
+                None => LoaderKind::Vanilla,
+            };
+            for m in cf.search(&query, kind, mc.as_deref()).await? {
+                println!(
+                    "{:<10} {:<28} {:>10.0} downloads  {}",
+                    m.id, m.name, m.download_count, m.summary
+                );
+            }
+        }
+        ModsCmd::CfAdd { instance, mod_id } => {
+            let inst = find(layout, &instance)?;
+            if inst.config.loader.kind == LoaderKind::Vanilla {
+                return Err("this instance has no mod loader".into());
+            }
+            let dl = downloader(settings)?;
+            let cf =
+                koko_core::curseforge::CurseForge::new(dl.clone(), &settings.curseforge_key())?;
+            let plan = cf
+                .plan_install(
+                    mod_id,
+                    inst.config.loader.kind,
+                    &inst.config.mc_version,
+                    &Default::default(),
+                )
+                .await?;
+            let jobs = plan
+                .iter()
+                .map(|p| koko_core::curseforge::job_for(p, &inst.mods_dir()))
+                .collect();
+            dl.run(jobs, None).await?;
+            for p in plan {
+                println!(
+                    "installed {}{}",
+                    p.filename,
+                    if p.is_dependency {
+                        " (needed by it)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+        }
         ModsCmd::List { instance } => {
             let inst = find(layout, &instance)?;
             let list = koko_core::mods::list(&inst.mods_dir());

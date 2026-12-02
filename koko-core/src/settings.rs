@@ -85,6 +85,14 @@ impl Settings {
             .unwrap_or_else(|| self.ms_client_id.clone())
     }
 
+    /// The CurseForge key from the environment wins over the settings file.
+    pub fn curseforge_key(&self) -> String {
+        std::env::var("KOKO_CURSEFORGE_KEY")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| self.curseforge_api_key.clone())
+    }
+
     /// Whether the launcher may contact the network by itself for this purpose.
     pub fn allows_network(&self, purpose: NetPurpose) -> bool {
         if self.offline_mode {
