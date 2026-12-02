@@ -48,6 +48,7 @@ enum Page {
 enum Tab {
     Play,
     Mods,
+    Worlds,
     Options,
 }
 
@@ -96,6 +97,7 @@ enum Msg {
     SignOut,
     ModToggle(usize),
     ModsRefresh,
+    BackupWorld(String),
     SearchInput(String),
     SearchRun,
     SearchDone(Result<Vec<Hit>, String>),
@@ -134,6 +136,8 @@ struct App {
     mods: Vec<LocalMod>,
     query: String,
     hits: Vec<Hit>,
+    worlds: Vec<koko_core::worlds::World>,
+    shots: Vec<koko_core::worlds::Screenshot>,
     busy: bool,
     // options
     max_mem: String,
@@ -192,6 +196,8 @@ impl App {
             mods: Vec::new(),
             query: String::new(),
             hits: Vec::new(),
+            worlds: Vec::new(),
+            shots: Vec::new(),
             busy: false,
             jvm_args: String::new(),
             note: None,
@@ -213,6 +219,19 @@ impl App {
                 danger: c.danger,
             },
         )
+    }
+
+    fn reload_worlds(&mut self) {
+        let found = self.current().map(|i| {
+            (
+                koko_core::worlds::list_worlds(i),
+                koko_core::worlds::list_screenshots(i),
+            )
+        });
+        if let Some((w, s)) = found {
+            self.worlds = w;
+            self.shots = s;
+        }
     }
 
     fn current(&self) -> Option<&Instance> {
@@ -251,7 +270,20 @@ impl App {
                 self.note = None;
                 self.sync_selection();
             }
-            Msg::Tab(t) => self.tab = t,
+            Msg::Tab(t) => {
+                self.tab = t;
+                if t == Tab::Worlds {
+                    self.reload_worlds();
+                }
+            }
+            Msg::BackupWorld(name) => {
+                if let Some(i) = self.current() {
+                    self.note = Some(match koko_core::worlds::backup_world(i, &name) {
+                        Ok(p) => format!("saved {}", p.display()),
+                        Err(e) => e.to_string(),
+                    });
+                }
+            }
             Msg::ToggleTheme => {
                 self.theme = if self.theme == DTheme::Dark {
                     DTheme::Light
@@ -740,12 +772,14 @@ impl App {
         let tabs = row![
             self.tab_btn(p, "play", Tab::Play),
             self.tab_btn(p, "mods", Tab::Mods),
+            self.tab_btn(p, "worlds", Tab::Worlds),
             self.tab_btn(p, "options", Tab::Options),
         ]
         .spacing(design::SPACE_1);
         let content: Element<Msg> = match self.tab {
             Tab::Play => self.play_view(p, inst),
             Tab::Mods => self.mods_view(p, inst),
+            Tab::Worlds => self.worlds_view(p),
             Tab::Options => self.options_view(p),
         };
         column![
@@ -837,6 +871,55 @@ impl App {
                 .style(move |_| panel(p)),
         )
         .into()
+    }
+
+    fn worlds_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut worlds = Column::new().spacing(2);
+        for w in &self.worlds {
+            worlds = worlds.push(
+                row![
+                    text(w.folder.as_str())
+                        .size(design::TEXT_BASE)
+                        .color(p.ink)
+                        .width(Fill),
+                    text(format!("{:.1} MB", w.size_bytes as f64 / 1e6))
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                    btn(
+                        p,
+                        "back up",
+                        Kind::Quiet,
+                        Some(Msg::BackupWorld(w.folder.clone()))
+                    ),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
+            );
+        }
+        let mut shots = Column::new().spacing(2);
+        for s in self.shots.iter().take(30) {
+            let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned());
+            shots = shots.push(
+                text(name.unwrap_or_default())
+                    .size(design::TEXT_SM)
+                    .color(p.ink2),
+            );
+        }
+        let mut c = column![
+            label(p, format!("worlds ({})", self.worlds.len())),
+            worlds,
+            label(p, format!("screenshots ({})", self.shots.len())),
+            shots,
+        ]
+        .spacing(design::SPACE_3);
+        if self.worlds.is_empty() && self.shots.is_empty() {
+            c = c.push(
+                text("nothing here yet, play the instance first")
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+            );
+        }
+        c.into()
     }
 
     fn mods_view(&self, p: &'static Palette, _inst: &Instance) -> Element<'_, Msg> {
