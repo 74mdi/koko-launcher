@@ -64,3 +64,7 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 ## Worlds and screenshots
 
 - `koko worlds|backup|screenshots` and a "worlds" tab in the window. Tested: unit test, CLI run on a fake world, window run under Xvfb (screenshot captured). Screenshots are listed by file name, no thumbnails yet. The backup button's result note is not verified visually.
+
+## Site
+
+- `web/` is a SvelteKit static site (home, download, docs). Tested: `npm run build` and a headless Chrome screenshot of the home page. Not deployed anywhere yet. Tokens are copied from design/generated with `npm run sync-design`.
