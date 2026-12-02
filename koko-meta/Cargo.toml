@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+publish.workspace = true
 description = "Minecraft version metadata: Mojang manifest, version JSON, rules, loader meta."
 
 [dependencies]

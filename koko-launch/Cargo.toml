@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+publish.workspace = true
 description = "Builds the Java command line, extracts natives, runs the game and reads its crashes."
 
 [dependencies]

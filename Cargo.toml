@@ -9,6 +9,7 @@ license = "MIT"
 authors = ["7amdi <https://7amdi.is-a.dev>"]
 repository = "https://github.com/74mdi/koko-launcher"
 rust-version = "1.89"
+publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
