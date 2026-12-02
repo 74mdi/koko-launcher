@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Koko Launcher
+GenericName=Minecraft Launcher
+Comment=Minimal Minecraft launcher
+Exec=koko-launcher
+Icon=dev.koko.KokoLauncher
+Terminal=false
+Categories=Game;
+Keywords=minecraft;launcher;mods;fabric;forge;

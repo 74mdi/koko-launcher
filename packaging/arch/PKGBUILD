@@ -1,0 +1,24 @@
+# Maintainer: 7amdi <https://7amdi.is-a.dev>
+# Builds Koko Launcher from the tagged source.
+pkgname=koko-launcher
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Minimal Minecraft launcher'
+arch=('x86_64')
+url='https://github.com/74mdi/koko-launcher'
+license=('MIT')
+depends=('libxkbcommon')
+makedepends=('cargo')
+optdepends=('wayland: Wayland sessions' 'libx11: X11 sessions' 'vulkan-icd-loader: GPU rendering')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/74mdi/koko-launcher/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --release --locked -p koko-client -p koko-cli
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  packaging/linux/stage.sh target/release/koko-launcher target/release/koko "$pkgdir" /usr "$pkgver"
+}

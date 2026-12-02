@@ -1,0 +1,22 @@
+# Built from the prebuilt release binaries (CI copies them to the repo root as koko-launcher-prebuilt and koko-prebuilt).
+app-id: dev.koko.KokoLauncher
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: koko-launcher
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: koko-launcher
+    buildsystem: simple
+    build-commands:
+      - sh packaging/linux/stage.sh koko-launcher-prebuilt koko-prebuilt /app '' 0.1.0
+    sources:
+      - type: dir
+        path: ../..
