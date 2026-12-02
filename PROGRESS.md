@@ -53,3 +53,10 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Checked locally: the deb layout (built from a dummy binary, contents and control listed), workflow YAML parses. Never run: the release workflow itself, rpm, AppImage, flatpak, NSIS, dmg. They run for the first time on the first tag, expect fixes.
 - scripts/test-e2e.sh ran for real (create Fabric instance, install Iris + Sodium, export, import, ping). scripts/bench.sh: debug CLI starts in 2 ms; the window budget is not measured yet.
 - Flatpak app id and macOS bundle id are `dev.koko.KokoLauncher`, an identifier only, not a domain I own.
+
+## CurseForge
+
+- Client, parsers, dependency planning and pack import are in `koko-core::curseforge`. CLI: `koko mods cf-search`, `koko mods cf-add`, and `koko import` accepts CurseForge pack zips.
+- Key comes from `KOKO_CURSEFORGE_KEY` or the settings file.
+- Tested: 5 parser/selection unit tests.
+- **Pending the owner's CurseForge API key:** the live test `curseforge_search_and_plan` in `koko-core/tests/live.rs` (ignored). No real CurseForge request has been made. No UI toggle yet.
