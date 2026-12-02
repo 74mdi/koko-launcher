@@ -1,6 +1,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 //! Launcher domain logic. No UI in here.
 
+pub mod accounts;
 pub mod auth;
 pub mod install;
 pub mod instance;
