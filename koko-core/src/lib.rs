@@ -18,6 +18,7 @@ pub mod servers;
 pub mod service;
 pub mod settings;
 pub mod util;
+pub mod worlds;
 
 pub use instance::{Instance, InstanceConfig, Loader, LoaderKind};
 pub use layout::Layout;
