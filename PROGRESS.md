@@ -45,3 +45,11 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 
 - koko-core::forge: version lists (Forge promotions, NeoForge maven metadata), installer download, `--installClient` against our data folder, profile merged over vanilla. Parsers have 4 unit tests.
 - Real launches through the loaders with a fake token and no display (smoke example, SMOKE_LOADER): NeoForge 1.21.4 (stops at glfwInit), Forge 1.20.1 (ModLauncher up, early window provider loading), Forge 1.12.2 (FML 14.23.5.2859 on Java 8, tweakers load). None joined a server or opened a window.
+
+## Packaging and release workflow (2026-12-02)
+
+- packaging/: Linux stage script, deb, rpm spec, AppImage, PKGBUILD, flatpak manifest; NSIS installer for Windows; macOS .app + dmg bundler; generated icons (design: sharp blue K, amber dot).
+- .github/workflows/release.yml builds all of them on `v*` tags (Linux x86_64, Windows x86_64, macOS arm64) and publishes with SHA256SUMS.
+- Checked locally: the deb layout (built from a dummy binary, contents and control listed), workflow YAML parses. Never run: the release workflow itself, rpm, AppImage, flatpak, NSIS, dmg. They run for the first time on the first tag, expect fixes.
+- scripts/test-e2e.sh ran for real (create Fabric instance, install Iris + Sodium, export, import, ping). scripts/bench.sh: debug CLI starts in 2 ms; the window budget is not measured yet.
+- Flatpak app id and macOS bundle id are `dev.koko.KokoLauncher`, an identifier only, not a domain I own.
