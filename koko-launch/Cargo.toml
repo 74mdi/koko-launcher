@@ -1,0 +1,21 @@
+[package]
+name = "koko-launch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Builds the Java command line, extracts natives, runs the game and reads its crashes."
+
+[dependencies]
+koko-meta = { path = "../koko-meta" }
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["process", "io-util", "rt-multi-thread", "macros", "time", "sync", "fs"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,358 @@
+//! Turns a resolved version plus an account and settings into a Java command line.
+
+use crate::LaunchError;
+use koko_meta::{Env, VersionJson};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct Account {
+    pub name: String,
+    /// Dashed or plain UUID, the game takes either.
+    pub uuid: String,
+    pub access_token: String,
+    pub xuid: String,
+    pub client_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LaunchSpec {
+    pub java: PathBuf,
+    /// The merged version (vanilla plus loader profile, if any).
+    pub version: VersionJson,
+    pub game_dir: PathBuf,
+    pub assets_root: PathBuf,
+    pub libraries_dir: PathBuf,
+    pub natives_dir: PathBuf,
+    /// Classpath entries in order, the client jar last.
+    pub classpath: Vec<PathBuf>,
+    pub min_mem_mb: Option<u32>,
+    pub max_mem_mb: Option<u32>,
+    pub extra_jvm: Vec<String>,
+    pub extra_game: Vec<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub account: Account,
+    pub launcher_name: String,
+    pub launcher_version: String,
+    /// The log4j config from the version's `logging` block, if downloaded.
+    pub logging_config: Option<PathBuf>,
+    /// `host` or `host:port` to join on start.
+    pub join_server: Option<String>,
+    /// Where a legacy version wants its assets, when the asset index says `map_to_resources` or `virtual`.
+    pub legacy_assets_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchCommand {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+}
+
+impl LaunchCommand {
+    /// The command line for a log, with the access token hidden.
+    pub fn display_redacted(&self, token: &str) -> String {
+        let mut out = self.program.display().to_string();
+        for a in &self.args {
+            out.push(' ');
+            out.push_str(&if !token.is_empty() && a == token {
+                "***".to_string()
+            } else {
+                a.clone()
+            });
+        }
+        out
+    }
+}
+
+pub fn classpath_separator() -> &'static str {
+    if cfg!(windows) {
+        ";"
+    } else {
+        ":"
+    }
+}
+
+fn path_str(p: &Path) -> String {
+    p.display().to_string()
+}
+
+fn substitute(s: &str, vars: &HashMap<&str, String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        match after.find('}') {
+            Some(end) => {
+                let key = &after[..end];
+                match vars.get(key) {
+                    Some(v) => out.push_str(v),
+                    None => {
+                        out.push_str("${");
+                        out.push_str(key);
+                        out.push('}');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn build(spec: &LaunchSpec, host: &Env) -> Result<LaunchCommand, LaunchError> {
+    let v = &spec.version;
+    let main = v.main_class.clone().ok_or(LaunchError::NoMainClass)?;
+
+    let mut env = host.clone();
+    env = env.with_feature(
+        "has_custom_resolution",
+        spec.width.is_some() && spec.height.is_some(),
+    );
+    let quick = spec.join_server.is_some();
+    env = env
+        .with_feature("has_quick_plays_support", true)
+        .with_feature("is_quick_play_multiplayer", quick);
+
+    let cp = spec
+        .classpath
+        .iter()
+        .map(|p| path_str(p))
+        .collect::<Vec<_>>()
+        .join(classpath_separator());
+    let assets_dir = spec.legacy_assets_dir.as_ref().unwrap_or(&spec.assets_root);
+    let mut vars: HashMap<&str, String> = HashMap::new();
+    vars.insert("auth_player_name", spec.account.name.clone());
+    vars.insert("version_name", v.id.clone());
+    vars.insert("game_directory", path_str(&spec.game_dir));
+    vars.insert("assets_root", path_str(&spec.assets_root));
+    vars.insert("game_assets", path_str(assets_dir));
+    vars.insert(
+        "assets_index_name",
+        v.assets.clone().unwrap_or_else(|| "legacy".into()),
+    );
+    vars.insert("auth_uuid", spec.account.uuid.clone());
+    vars.insert("auth_access_token", spec.account.access_token.clone());
+    vars.insert(
+        "auth_session",
+        format!("token:{}:{}", spec.account.access_token, spec.account.uuid),
+    );
+    vars.insert("auth_xuid", spec.account.xuid.clone());
+    vars.insert("clientid", spec.account.client_id.clone());
+    vars.insert("user_type", "msa".into());
+    vars.insert("user_properties", "{}".into());
+    vars.insert(
+        "version_type",
+        v.kind.clone().unwrap_or_else(|| "release".into()),
+    );
+    vars.insert("natives_directory", path_str(&spec.natives_dir));
+    vars.insert("launcher_name", spec.launcher_name.clone());
+    vars.insert("launcher_version", spec.launcher_version.clone());
+    vars.insert("classpath", cp);
+    vars.insert("classpath_separator", classpath_separator().into());
+    vars.insert("library_directory", path_str(&spec.libraries_dir));
+    if let (Some(w), Some(h)) = (spec.width, spec.height) {
+        vars.insert("resolution_width", w.to_string());
+        vars.insert("resolution_height", h.to_string());
+    }
+    if let Some(s) = &spec.join_server {
+        vars.insert("quickPlayMultiplayer", s.clone());
+    }
+
+    let mut jvm: Vec<String> = Vec::new();
+    if let Some(m) = spec.min_mem_mb {
+        jvm.push(format!("-Xms{m}M"));
+    }
+    if let Some(m) = spec.max_mem_mb {
+        jvm.push(format!("-Xmx{m}M"));
+    }
+    jvm.extend(spec.extra_jvm.iter().cloned());
+
+    let mut game: Vec<String> = Vec::new();
+    let modern = v.arguments.as_ref();
+    match modern {
+        Some(a) => {
+            for x in &a.jvm {
+                jvm.extend(x.resolve(&env).into_iter().map(|s| substitute(&s, &vars)));
+            }
+            for x in &a.game {
+                game.extend(x.resolve(&env).into_iter().map(|s| substitute(&s, &vars)));
+            }
+        }
+        None => {
+            jvm.push(format!(
+                "-Djava.library.path={}",
+                path_str(&spec.natives_dir)
+            ));
+            jvm.push(format!("-Dminecraft.launcher.brand={}", spec.launcher_name));
+            jvm.push(format!(
+                "-Dminecraft.launcher.version={}",
+                spec.launcher_version
+            ));
+            jvm.push("-cp".into());
+            jvm.push(vars.get("classpath").cloned().unwrap_or_default());
+            let legacy = v.minecraft_arguments.clone().unwrap_or_default();
+            game.extend(legacy.split_whitespace().map(|s| substitute(s, &vars)));
+            if let (Some(w), Some(h)) = (spec.width, spec.height) {
+                game.extend([
+                    "--width".into(),
+                    w.to_string(),
+                    "--height".into(),
+                    h.to_string(),
+                ]);
+            }
+            if let Some(s) = &spec.join_server {
+                let (host_part, port) = s.rsplit_once(':').unwrap_or((s.as_str(), "25565"));
+                game.extend([
+                    "--server".into(),
+                    host_part.into(),
+                    "--port".into(),
+                    port.into(),
+                ]);
+            }
+        }
+    }
+    if let Some(cfg) = &spec.logging_config {
+        if let Some(l) = v.logging.as_ref().and_then(|l| l.client.as_ref()) {
+            let mut vv = vars.clone();
+            vv.insert("path", path_str(cfg));
+            jvm.push(substitute(&l.argument, &vv));
+        }
+    }
+    game.extend(spec.extra_game.iter().cloned());
+
+    let mut args = jvm;
+    args.push(main);
+    args.extend(game);
+    Ok(LaunchCommand {
+        program: spec.java.clone(),
+        args,
+        cwd: spec.game_dir.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use koko_meta::rules::Os;
+
+    fn host() -> Env {
+        Env {
+            os: Os::Linux,
+            arch: "x86_64".into(),
+            features: HashMap::new(),
+        }
+    }
+
+    fn spec(version: &str) -> LaunchSpec {
+        LaunchSpec {
+            java: "/usr/bin/java".into(),
+            version: VersionJson::parse(version).unwrap(),
+            game_dir: "/g".into(),
+            assets_root: "/a".into(),
+            libraries_dir: "/l".into(),
+            natives_dir: "/n".into(),
+            classpath: vec!["/l/a.jar".into(), "/v/client.jar".into()],
+            min_mem_mb: Some(512),
+            max_mem_mb: Some(2048),
+            extra_jvm: vec!["-XX:+UseG1GC".into()],
+            extra_game: vec![],
+            width: None,
+            height: None,
+            account: Account {
+                name: "Steve".into(),
+                uuid: "u-1".into(),
+                access_token: "tok".into(),
+                xuid: "x1".into(),
+                client_id: "c1".into(),
+            },
+            launcher_name: "koko-launcher".into(),
+            launcher_version: "0.1.0".into(),
+            logging_config: None,
+            join_server: None,
+            legacy_assets_dir: None,
+        }
+    }
+
+    const MODERN: &str = r#"{"id":"1.21.4","mainClass":"net.minecraft.client.main.Main","assets":"19","type":"release",
+      "arguments":{"game":["--username","${auth_player_name}","--uuid","${auth_uuid}","--accessToken","${auth_access_token}","--assetsDir","${assets_root}",
+          {"rules":[{"action":"allow","features":{"has_custom_resolution":true}}],"value":["--width","${resolution_width}","--height","${resolution_height}"]},
+          {"rules":[{"action":"allow","features":{"is_quick_play_multiplayer":true}}],"value":["--quickPlayMultiplayer","${quickPlayMultiplayer}"]}],
+        "jvm":["-Djava.library.path=${natives_directory}","-cp","${classpath}"]},
+      "logging":{"client":{"argument":"-Dlog4j.configurationFile=${path}","file":{"id":"c.xml","sha1":"s","size":1,"url":"u"}}}}"#;
+
+    #[test]
+    fn modern_command_line() {
+        let c = build(&spec(MODERN), &host()).unwrap();
+        assert_eq!(c.args[0], "-Xms512M");
+        assert_eq!(c.args[1], "-Xmx2048M");
+        assert_eq!(c.args[2], "-XX:+UseG1GC");
+        let i = c
+            .args
+            .iter()
+            .position(|a| a == "net.minecraft.client.main.Main")
+            .unwrap();
+        assert_eq!(c.args[i - 1], "/l/a.jar:/v/client.jar");
+        assert_eq!(c.args[i - 2], "-cp");
+        assert_eq!(&c.args[i + 1..i + 3], ["--username", "Steve"]);
+        assert!(!c.args.iter().any(|a| a.contains("${")));
+        assert!(!c.args.contains(&"--width".to_string()));
+        assert_eq!(c.cwd, PathBuf::from("/g"));
+    }
+
+    #[test]
+    fn resolution_and_join_server_features() {
+        let mut s = spec(MODERN);
+        s.width = Some(1280);
+        s.height = Some(720);
+        s.join_server = Some("play.example.org:25570".into());
+        s.logging_config = Some("/cfg/c.xml".into());
+        let c = build(&s, &host()).unwrap();
+        let j = c.args.join(" ");
+        assert!(j.contains("--width 1280 --height 720"));
+        assert!(j.contains("--quickPlayMultiplayer play.example.org:25570"));
+        assert!(j.contains("-Dlog4j.configurationFile=/cfg/c.xml"));
+    }
+
+    const LEGACY: &str = r#"{"id":"1.8.9","mainClass":"net.minecraft.client.main.Main","assets":"1.8","type":"release",
+      "minecraftArguments":"--username ${auth_player_name} --session ${auth_session} --version ${version_name} --gameDir ${game_directory} --assetsDir ${assets_root}"}"#;
+
+    #[test]
+    fn legacy_command_line_adds_default_jvm_args_and_server() {
+        let mut s = spec(LEGACY);
+        s.join_server = Some("mc.example.org".into());
+        s.width = Some(854);
+        s.height = Some(480);
+        let c = build(&s, &host()).unwrap();
+        let j = c.args.join(" ");
+        assert!(j.contains("-Djava.library.path=/n"));
+        assert!(j.contains("-cp /l/a.jar:/v/client.jar"));
+        assert!(j.contains("--session token:tok:u-1"));
+        assert!(j.contains("--server mc.example.org --port 25565"));
+        assert!(j.contains("--width 854 --height 480"));
+    }
+
+    #[test]
+    fn missing_main_class_is_an_error() {
+        let s = spec(r#"{"id":"x"}"#);
+        assert!(matches!(build(&s, &host()), Err(LaunchError::NoMainClass)));
+    }
+
+    #[test]
+    fn unknown_placeholders_stay_and_token_is_redacted() {
+        let v = HashMap::new();
+        assert_eq!(substitute("a ${nope} b", &v), "a ${nope} b");
+        assert_eq!(substitute("tail ${open", &v), "tail ${open");
+        let c = build(&spec(MODERN), &host()).unwrap();
+        let shown = c.display_redacted("tok");
+        assert!(!shown.contains("tok "));
+        assert!(shown.contains("--accessToken ***"));
+    }
+}
