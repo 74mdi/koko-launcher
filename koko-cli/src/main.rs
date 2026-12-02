@@ -62,6 +62,12 @@ enum Cmd {
     Java,
     /// Check a server.
     Ping { address: String },
+    /// List the worlds in an instance.
+    Worlds { instance: String },
+    /// Zip a world into the instance's backups folder.
+    Backup { instance: String, world: String },
+    /// List an instance's screenshots, newest first.
+    Screenshots { instance: String },
     /// Mods in an instance.
     Mods {
         #[command(subcommand)]
@@ -269,6 +275,23 @@ async fn run(cli: Cli) -> R<()> {
                 s.ping_ms,
                 if s.modded { " | modded" } else { "" }
             );
+        }
+        Cmd::Worlds { instance } => {
+            let inst = find(&layout, &instance)?;
+            for w in koko_core::worlds::list_worlds(&inst) {
+                println!("{:<32} {:>8.1} MB", w.folder, w.size_bytes as f64 / 1e6);
+            }
+        }
+        Cmd::Backup { instance, world } => {
+            let inst = find(&layout, &instance)?;
+            let out = koko_core::worlds::backup_world(&inst, &world)?;
+            println!("saved {}", out.display());
+        }
+        Cmd::Screenshots { instance } => {
+            let inst = find(&layout, &instance)?;
+            for s in koko_core::worlds::list_screenshots(&inst) {
+                println!("{}", s.path.display());
+            }
         }
         Cmd::Mods { cmd } => mods(&layout, &settings, cmd).await?,
         Cmd::Import { path } => {
