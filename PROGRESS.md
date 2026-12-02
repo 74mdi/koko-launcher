@@ -40,3 +40,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - koko-ui and koko-client (`koko-launcher` binary): instance list, create instance, play with a live console and download progress, mod list with enable/disable, Modrinth search and install, per-instance memory and JVM args, account page (Microsoft device code), settings (client id), dark/light.
 - Run for real under a virtual X display with tiny-skia, screenshots taken from that window: play, mods and new-instance screens render. Sign-in and Play from the window have never run (no Azure client id). Mod search/install from the window is untested; the same core calls ran live from the CLI.
 - design/tokens.json drives the theme through the generated tokens_iced.rs; `gen.py --check` runs in CI.
+
+## Forge and NeoForge (2026-12-02)
+
+- koko-core::forge: version lists (Forge promotions, NeoForge maven metadata), installer download, `--installClient` against our data folder, profile merged over vanilla. Parsers have 4 unit tests.
+- Real launches through the loaders with a fake token and no display (smoke example, SMOKE_LOADER): NeoForge 1.21.4 (stops at glfwInit), Forge 1.20.1 (ModLauncher up, early window provider loading), Forge 1.12.2 (FML 14.23.5.2859 on Java 8, tweakers load). None joined a server or opened a window.
