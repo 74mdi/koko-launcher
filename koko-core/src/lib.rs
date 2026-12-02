@@ -13,6 +13,7 @@ pub mod mods;
 pub mod mrpack;
 pub mod prism;
 pub mod servers;
+pub mod service;
 pub mod settings;
 pub mod util;
 
