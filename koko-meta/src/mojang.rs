@@ -279,6 +279,26 @@ pub struct VersionDownloads {
     pub server: Option<Download>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoggingFile {
+    pub id: String,
+    pub sha1: String,
+    pub size: u64,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoggingClient {
+    pub argument: String,
+    pub file: LoggingFile,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Logging {
+    #[serde(default)]
+    pub client: Option<LoggingClient>,
+}
+
 /// The JSON for one version. Loader profiles (Fabric, Quilt, Forge) use the same shape and
 /// name the vanilla version in `inheritsFrom`.
 #[derive(Debug, Clone, Deserialize)]
@@ -304,6 +324,8 @@ pub struct VersionJson {
     pub java_version: Option<JavaVersion>,
     #[serde(rename = "type", default)]
     pub kind: Option<String>,
+    #[serde(default)]
+    pub logging: Option<Logging>,
 }
 
 impl VersionJson {
@@ -345,6 +367,7 @@ impl VersionJson {
             },
             java_version: self.java_version.or(parent.java_version),
             kind: self.kind.or(parent.kind),
+            logging: self.logging.or(parent.logging),
         }
     }
 
