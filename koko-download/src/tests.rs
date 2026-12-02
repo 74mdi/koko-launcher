@@ -1,0 +1,187 @@
+use super::*;
+use std::sync::Mutex;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+/// A tiny HTTP/1.1 server: serves `files`, honours Range, 404 otherwise, counts hits.
+async fn serve(files: Vec<(&'static str, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let log2 = log.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let files = files.clone();
+            let log = log2.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let range = req
+                    .lines()
+                    .find_map(|l| {
+                        l.strip_prefix("range: ")
+                            .or_else(|| l.strip_prefix("Range: "))
+                    })
+                    .and_then(|r| r.strip_prefix("bytes="))
+                    .and_then(|r| r.strip_suffix('-'))
+                    .and_then(|r| r.parse::<usize>().ok());
+                log.lock().unwrap().push(format!(
+                    "{path} {}",
+                    range.map_or("full".into(), |r| format!("from {r}"))
+                ));
+                let body = files
+                    .iter()
+                    .find(|(p, _)| *p == path)
+                    .map(|(_, b)| b.clone());
+                let head = match (&body, range) {
+                    (None, _) => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string(),
+                    (Some(b), Some(r)) => format!(
+                        "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\ncontent-range: bytes {r}-{}/{}\r\nconnection: close\r\n\r\n",
+                        b.len() - r,
+                        b.len() - 1,
+                        b.len()
+                    ),
+                    (Some(b), None) => format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", b.len()),
+                };
+                let _ = s.write_all(head.as_bytes()).await;
+                if let Some(b) = body {
+                    let _ = s.write_all(&b[range.unwrap_or(0)..]).await;
+                }
+            });
+        }
+    });
+    (format!("http://{addr}"), log)
+}
+
+fn sha1_hex(b: &[u8]) -> String {
+    hex::encode(Sha1::digest(b))
+}
+
+#[tokio::test]
+async fn downloads_verifies_and_reports_progress() {
+    let a = vec![7u8; 100_000];
+    let b = b"hello".to_vec();
+    let (base, _) = serve(vec![("/a", a.clone()), ("/b", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(4, "koko-test").unwrap();
+    let last = Arc::new(Mutex::new(Progress::default()));
+    let l2 = last.clone();
+    let cb: OnProgress = Arc::new(move |p| *l2.lock().unwrap() = p);
+    let jobs = vec![
+        Job::new(format!("{base}/a"), dir.path().join("x/a.bin"))
+            .sha1(sha1_hex(&a))
+            .size(a.len() as u64),
+        Job::new(format!("{base}/b"), dir.path().join("b.txt"))
+            .sha1(sha1_hex(&b))
+            .size(5),
+    ];
+    d.run(jobs, Some(cb)).await.unwrap();
+    assert_eq!(std::fs::read(dir.path().join("x/a.bin")).unwrap(), a);
+    let p = *last.lock().unwrap();
+    assert_eq!((p.files_done, p.files_total, p.bytes_done), (2, 2, 100_005));
+    assert!(!dir.path().join("b.txt.part").exists());
+}
+
+#[tokio::test]
+async fn skips_files_that_already_verify() {
+    let b = b"hello".to_vec();
+    let (base, log) = serve(vec![("/b", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("b.txt"), &b).unwrap();
+    let d = Downloader::new(2, "koko-test").unwrap();
+    d.run(
+        vec![Job::new(format!("{base}/b"), dir.path().join("b.txt")).sha1(sha1_hex(&b))],
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn replaces_a_corrupt_existing_file() {
+    let b = b"hello".to_vec();
+    let (base, _) = serve(vec![("/b", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("b.txt"), b"nope!").unwrap();
+    let d = Downloader::new(2, "koko-test").unwrap();
+    d.run(
+        vec![Job::new(format!("{base}/b"), dir.path().join("b.txt")).sha1(sha1_hex(&b))],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b);
+}
+
+#[tokio::test]
+async fn resumes_from_a_part_file() {
+    let data: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
+    let (base, log) = serve(vec![("/d", data.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("d.bin.part"), &data[..20_000]).unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap();
+    d.run(
+        vec![Job::new(format!("{base}/d"), dir.path().join("d.bin")).sha1(sha1_hex(&data))],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(dir.path().join("d.bin")).unwrap(), data);
+    assert_eq!(log.lock().unwrap().as_slice(), ["/d from 20000"]);
+}
+
+#[tokio::test]
+async fn falls_back_to_a_mirror_on_404() {
+    let b = b"hello".to_vec();
+    let (base, log) = serve(vec![("/mirror", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap();
+    let job = Job::new(format!("{base}/primary"), dir.path().join("b.txt"))
+        .mirror(format!("{base}/mirror"))
+        .sha1(sha1_hex(&b));
+    d.run(vec![job], None).await.unwrap();
+    assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b);
+    // A 404 is not retried on the same mirror.
+    assert_eq!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("/primary"))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn bad_checksum_fails_and_leaves_no_file() {
+    let (base, _) = serve(vec![("/b", b"hello".to_vec())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap().with_attempts(2);
+    let job = Job::new(format!("{base}/b"), dir.path().join("b.txt")).sha1("0".repeat(40));
+    let err = d.run(vec![job], None).await.unwrap_err();
+    assert!(matches!(err, DownloadError::Failed { .. }));
+    assert!(!dir.path().join("b.txt").exists());
+    assert!(!dir.path().join("b.txt.part").exists());
+}
+
+#[tokio::test]
+async fn cancel_stops_the_run() {
+    let (base, _) = serve(vec![("/b", b"hello".to_vec())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap();
+    d.cancel_token().cancel();
+    let err = d
+        .run(
+            vec![Job::new(format!("{base}/b"), dir.path().join("b.txt"))],
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, DownloadError::Cancelled));
+}
