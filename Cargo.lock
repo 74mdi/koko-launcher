@@ -682,6 +682,7 @@ dependencies = [
  "flate2",
  "hex",
  "koko-download",
+ "koko-launch",
  "koko-meta",
  "serde",
  "serde_json",

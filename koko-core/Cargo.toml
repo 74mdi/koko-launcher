@@ -19,6 +19,7 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "io
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 flate2 = "1.1.11"
 tar = "0.4.46"
+koko-launch = { version = "0.0.1", path = "../koko-launch" }
 
 [dev-dependencies]
 hex = "0.4.3"

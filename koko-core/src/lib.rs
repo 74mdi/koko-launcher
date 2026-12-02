@@ -1,9 +1,11 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 //! Launcher domain logic. No UI in here.
 
+pub mod auth;
 pub mod install;
 pub mod instance;
 pub mod java;
+pub mod launcher;
 pub mod layout;
 
 pub use instance::{Instance, InstanceConfig, Loader, LoaderKind};

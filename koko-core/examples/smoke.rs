@@ -1,0 +1,82 @@
+//! Installs a version for real and starts it with a fake account, to prove the command line is right.
+//! `cargo run -p koko-core --example smoke -- <mc-version> [data-dir]`
+//! The fake token means the game cannot join servers, and with no display it stops at window creation.
+
+use koko_core::install::Installer;
+use koko_core::instance::{Instance, InstanceConfig, Loader};
+use koko_core::{launcher, Layout};
+use koko_download::Downloader;
+use koko_launch::{Account, Event};
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+#[tokio::main]
+async fn main() {
+    let mut args = std::env::args().skip(1);
+    let ver = args.next().unwrap_or_else(|| "1.21.4".into());
+    let root = args.next().unwrap_or_else(|| "/tmp/koko-smoke".into());
+    let layout = Layout::new(&root);
+    let dl = Downloader::new(12, "koko-launcher-smoke").unwrap();
+    let installer = Installer::new(layout.clone(), dl);
+    let mut cfg = InstanceConfig::new("smoke", &ver, Loader::default());
+    cfg.max_mem_mb = Some(512);
+    let inst = match Instance::list(&layout.instances())
+        .into_iter()
+        .flatten()
+        .find(|i| i.config.mc_version == ver)
+    {
+        Some(i) => i,
+        None => Instance::create(&layout.instances(), cfg).unwrap(),
+    };
+    let account = Account {
+        name: "Smoke".into(),
+        uuid: "00000000-0000-0000-0000-000000000000".into(),
+        access_token: "fake-token".into(),
+        xuid: "0".into(),
+        client_id: "x".into(),
+    };
+    let last = Arc::new(std::sync::Mutex::new(0usize));
+    let l2 = last.clone();
+    let cb: koko_download::OnProgress = Arc::new(move |p| {
+        let mut l = l2.lock().unwrap();
+        if p.files_done / 200 != *l {
+            *l = p.files_done / 200;
+            eprintln!("downloaded {}/{} files", p.files_done, p.files_total);
+        }
+    });
+    let ready = launcher::prepare(&layout, &installer, &inst, account, None, Some(cb))
+        .await
+        .unwrap();
+    eprintln!(
+        "java: {} ({})",
+        ready.java.path.display(),
+        ready.java.version
+    );
+    eprintln!(
+        "{}",
+        ready
+            .command
+            .display_redacted("fake-token")
+            .chars()
+            .take(400)
+            .collect::<String>()
+    );
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let p = koko_launch::spawn(&ready.command, &ready.env, tx).unwrap();
+    let mut log = String::new();
+    let deadline = tokio::time::sleep(std::time::Duration::from_secs(40));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            e = rx.recv() => match e {
+                Some(Event::Line { text, .. }) => { println!("{text}"); log.push_str(&text); log.push('\n'); }
+                Some(Event::Exited { code }) => { println!("exited: {code:?}"); break; }
+                None => break,
+            },
+            _ = &mut deadline => { println!("still running after 40s, stopping"); p.stop(std::time::Duration::from_secs(5)).await; }
+        }
+    }
+    for h in koko_launch::analyze(&log) {
+        println!("crash hint: {} - {}", h.title, h.advice);
+    }
+}
