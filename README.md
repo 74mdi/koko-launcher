@@ -1,7 +1,43 @@
 # Koko Launcher
 
-A fast, minimal Minecraft launcher written in Rust. Early and unfinished, see `PROGRESS.md` for what has and has not been run.
+A small, fast Minecraft launcher in Rust. Compact window, a CLI that does the same things, and no offline accounts.
 
-Koko Launcher by 7amdi (https://7amdi.is-a.dev), inspired by Prism Launcher. Prism Launcher is a project of the Prism Launcher Contributors; Koko Launcher is not affiliated with it. MIT licensed.
+Koko Launcher by 7amdi (https://7amdi.is-a.dev), inspired by Prism Launcher. Prism Launcher is a project of the Prism Launcher Contributors; Koko Launcher is not affiliated with it, Mojang or Microsoft. MIT licensed.
 
-You sign in with a Microsoft account that owns Minecraft. There are no offline accounts.
+![play tab](docs/img/ui-play.png)
+
+## What works
+
+Tested against the live services: creating instances, installing vanilla, Fabric, Quilt, Forge and NeoForge, Modrinth search and install, mrpack export and import, Prism import, Java detection and download, launching (the game reaches window creation with a fake token).
+
+Built but not tested against the real service: Microsoft sign-in (needs an Azure client ID, see `docs/microsoft-login.md`) and CurseForge (needs an API key, set `KOKO_CURSEFORGE_KEY`).
+
+Not run on a real machine: rpm, AppImage, Flatpak, NSIS, dmg. Builds are not code-signed. The honest, current list is in [PROGRESS.md](PROGRESS.md).
+
+## Use it
+
+```
+cargo run -p koko-client            # the window
+cargo run -p koko-cli -- --help     # the CLI (binary name: koko)
+
+koko create demo --mc 1.21.4 --loader fabric
+koko mods search sodium --mc 1.21.4 --loader fabric
+koko mods add demo sodium
+koko launch demo
+koko worlds demo
+koko backup demo "My World"
+```
+
+Sign in with a Microsoft account that owns Minecraft, using the device code flow.
+
+## Build
+
+Rust stable. On Linux you need the usual X11/Wayland dev packages for iced. `cargo build --release -p koko-client -p koko-cli`.
+
+The UI colours, sizes and icons come from `design/tokens.json`. After editing it run `python3 design/tools/gen.py`, and CI runs `gen.py --check`.
+
+## Layout
+
+`koko-core` (instances, installs, mods, accounts), `koko-meta`, `koko-launch`, `koko-download`, `koko-platform`, `koko-ui` and `koko-client` (window), `koko-cli`, `design/`, `packaging/`, `scripts/`, `web/` (static site), `docs/`.
+
+Performance numbers are in [docs/performance.md](docs/performance.md): about 20 ms to a mapped window and 22 MB idle on a release build under Xvfb, with caveats.
