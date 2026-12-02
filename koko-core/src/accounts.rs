@@ -19,14 +19,25 @@ pub struct MemoryStore(Mutex<BTreeMap<String, String>>);
 
 impl SecretStore for MemoryStore {
     fn get(&self, key: &str) -> Result<Option<String>, CoreError> {
-        Ok(self.0.lock().map_err(|_| CoreError::Invalid("lock".into()))?.get(key).cloned())
+        Ok(self
+            .0
+            .lock()
+            .map_err(|_| CoreError::Invalid("lock".into()))?
+            .get(key)
+            .cloned())
     }
     fn set(&self, key: &str, value: &str) -> Result<(), CoreError> {
-        self.0.lock().map_err(|_| CoreError::Invalid("lock".into()))?.insert(key.into(), value.into());
+        self.0
+            .lock()
+            .map_err(|_| CoreError::Invalid("lock".into()))?
+            .insert(key.into(), value.into());
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<(), CoreError> {
-        self.0.lock().map_err(|_| CoreError::Invalid("lock".into()))?.remove(key);
+        self.0
+            .lock()
+            .map_err(|_| CoreError::Invalid("lock".into()))?
+            .remove(key);
         Ok(())
     }
 }
@@ -52,7 +63,8 @@ fn key(uuid: &str) -> String {
 impl Accounts {
     pub fn load(path: &Path) -> Result<Accounts, CoreError> {
         match std::fs::read_to_string(path) {
-            Ok(t) => serde_json::from_str(&t).map_err(|e| CoreError::Config(format!("{}: {e}", path.display()))),
+            Ok(t) => serde_json::from_str(&t)
+                .map_err(|e| CoreError::Config(format!("{}: {e}", path.display()))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Accounts::default()),
             Err(e) => Err(e.into()),
         }
@@ -63,13 +75,21 @@ impl Accounts {
             std::fs::create_dir_all(p)?;
         }
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(self).map_err(|e| CoreError::Config(e.to_string()))?)?;
+        std::fs::write(
+            &tmp,
+            serde_json::to_string_pretty(self).map_err(|e| CoreError::Config(e.to_string()))?,
+        )?;
         std::fs::rename(tmp, path)?;
         Ok(())
     }
 
     /// Add or update an account and keep its refresh token in the store. The first account becomes active.
-    pub fn upsert(&mut self, rec: AccountRecord, refresh_token: &str, store: &dyn SecretStore) -> Result<(), CoreError> {
+    pub fn upsert(
+        &mut self,
+        rec: AccountRecord,
+        refresh_token: &str,
+        store: &dyn SecretStore,
+    ) -> Result<(), CoreError> {
         store.set(&key(&rec.uuid), refresh_token)?;
         if self.active.is_empty() {
             self.active = rec.uuid.clone();
@@ -81,19 +101,30 @@ impl Accounts {
         Ok(())
     }
 
-    pub fn refresh_token(&self, uuid: &str, store: &dyn SecretStore) -> Result<Option<String>, CoreError> {
+    pub fn refresh_token(
+        &self,
+        uuid: &str,
+        store: &dyn SecretStore,
+    ) -> Result<Option<String>, CoreError> {
         store.get(&key(uuid))
     }
 
     pub fn active_account(&self) -> Option<&AccountRecord> {
-        self.accounts.iter().find(|a| a.uuid == self.active).or_else(|| self.accounts.first())
+        self.accounts
+            .iter()
+            .find(|a| a.uuid == self.active)
+            .or_else(|| self.accounts.first())
     }
 
     pub fn remove(&mut self, uuid: &str, store: &dyn SecretStore) -> Result<(), CoreError> {
         store.delete(&key(uuid))?;
         self.accounts.retain(|a| a.uuid != uuid);
         if self.active == uuid {
-            self.active = self.accounts.first().map(|a| a.uuid.clone()).unwrap_or_default();
+            self.active = self
+                .accounts
+                .first()
+                .map(|a| a.uuid.clone())
+                .unwrap_or_default();
         }
         Ok(())
     }
@@ -104,7 +135,10 @@ mod tests {
     use super::*;
 
     fn rec(u: &str, n: &str) -> AccountRecord {
-        AccountRecord { uuid: u.into(), name: n.into() }
+        AccountRecord {
+            uuid: u.into(),
+            name: n.into(),
+        }
     }
 
     #[test]
@@ -113,13 +147,17 @@ mod tests {
         let p = d.path().join("accounts.json");
         let store = MemoryStore::default();
         let mut a = Accounts::default();
-        a.upsert(rec("u1", "Steve"), "SECRET-REFRESH", &store).unwrap();
+        a.upsert(rec("u1", "Steve"), "SECRET-REFRESH", &store)
+            .unwrap();
         a.save(&p).unwrap();
         let on_disk = std::fs::read_to_string(&p).unwrap();
         assert!(!on_disk.contains("SECRET-REFRESH"));
         let back = Accounts::load(&p).unwrap();
         assert_eq!(back.active_account().unwrap().name, "Steve");
-        assert_eq!(back.refresh_token("u1", &store).unwrap().as_deref(), Some("SECRET-REFRESH"));
+        assert_eq!(
+            back.refresh_token("u1", &store).unwrap().as_deref(),
+            Some("SECRET-REFRESH")
+        );
     }
 
     #[test]

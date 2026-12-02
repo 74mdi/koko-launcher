@@ -14,7 +14,9 @@ pub fn data_dir() -> PathBuf {
             return PathBuf::from(d);
         }
     }
-    ProjectDirs::from("is-a.dev", "7amdi", "koko-launcher").map(|p| p.data_dir().to_path_buf()).unwrap_or_else(|| PathBuf::from(".koko-launcher"))
+    ProjectDirs::from("is-a.dev", "7amdi", "koko-launcher")
+        .map(|p| p.data_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from(".koko-launcher"))
 }
 
 pub struct Keychain;
@@ -25,17 +27,26 @@ fn err(e: keyring::Error) -> CoreError {
 
 impl SecretStore for Keychain {
     fn get(&self, key: &str) -> Result<Option<String>, CoreError> {
-        match keyring::Entry::new(SERVICE, key).map_err(err)?.get_password() {
+        match keyring::Entry::new(SERVICE, key)
+            .map_err(err)?
+            .get_password()
+        {
             Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(err(e)),
         }
     }
     fn set(&self, key: &str, value: &str) -> Result<(), CoreError> {
-        keyring::Entry::new(SERVICE, key).map_err(err)?.set_password(value).map_err(err)
+        keyring::Entry::new(SERVICE, key)
+            .map_err(err)?
+            .set_password(value)
+            .map_err(err)
     }
     fn delete(&self, key: &str) -> Result<(), CoreError> {
-        match keyring::Entry::new(SERVICE, key).map_err(err)?.delete_credential() {
+        match keyring::Entry::new(SERVICE, key)
+            .map_err(err)?
+            .delete_credential()
+        {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(err(e)),
         }
@@ -51,7 +62,10 @@ pub fn open_folder(path: &Path) -> std::io::Result<()> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(prog).arg(path).spawn().map(|_| ())
+    std::process::Command::new(prog)
+        .arg(path)
+        .spawn()
+        .map(|_| ())
 }
 
 pub fn open_url(url: &str) -> std::io::Result<()> {

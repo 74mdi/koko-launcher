@@ -1,0 +1,413 @@
+//! `koko`: Koko Launcher without a window.
+
+use clap::{Parser, Subcommand};
+use koko_core::accounts::{AccountRecord, Accounts, SecretStore};
+use koko_core::auth::Auth;
+use koko_core::install::Installer;
+use koko_core::instance::{Instance, InstanceConfig, Loader, LoaderKind};
+use koko_core::settings::Settings;
+use koko_core::{launcher, Layout};
+use koko_download::Downloader;
+use koko_launch::{Account, Event};
+use koko_platform::Keychain;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+const CREDITS: &str = "Koko Launcher by 7amdi (https://7amdi.is-a.dev), inspired by Prism Launcher.\nPrism Launcher is a project of the Prism Launcher Contributors (https://prismlauncher.org). Koko Launcher is not affiliated with it.\nMIT licensed.";
+
+#[derive(Parser)]
+#[command(name = "koko", version, about = "Koko Launcher, a fast minimal Minecraft launcher", long_version = concat!(env!("CARGO_PKG_VERSION"), "\nKoko Launcher by 7amdi (https://7amdi.is-a.dev), inspired by Prism Launcher."))]
+struct Cli {
+    /// Use this data directory instead of the default.
+    #[arg(long, global = true)]
+    data_dir: Option<PathBuf>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Show who made this and what it is based on.
+    Credits,
+    /// List instances.
+    List,
+    /// List Minecraft versions.
+    Versions {
+        #[arg(long)]
+        snapshots: bool,
+    },
+    /// Create an instance.
+    Create {
+        name: String,
+        #[arg(long)]
+        mc: String,
+        #[arg(long, default_value = "vanilla")]
+        loader: String,
+        #[arg(long)]
+        loader_version: Option<String>,
+    },
+    /// Sign in with a Microsoft account.
+    Login,
+    /// List signed-in accounts.
+    Accounts,
+    /// Install what is missing and start an instance.
+    Launch {
+        name: String,
+        /// Join this server on start.
+        #[arg(long)]
+        server: Option<String>,
+    },
+    /// List the Java installs found on this machine.
+    Java,
+    /// Check a server.
+    Ping { address: String },
+    /// Mods in an instance.
+    Mods {
+        #[command(subcommand)]
+        cmd: ModsCmd,
+    },
+    /// Import a Prism or MultiMC instance folder, or a .mrpack.
+    Import { path: PathBuf },
+    /// Export an instance as a .mrpack.
+    Export { name: String, out: PathBuf },
+}
+
+#[derive(Subcommand)]
+enum ModsCmd {
+    List {
+        instance: String,
+    },
+    Search {
+        query: String,
+        #[arg(long)]
+        mc: Option<String>,
+        #[arg(long)]
+        loader: Option<String>,
+    },
+    /// Install a Modrinth project and the mods it needs.
+    Add {
+        instance: String,
+        project: String,
+    },
+}
+
+type R<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn loader_kind(s: &str) -> R<LoaderKind> {
+    Ok(match s {
+        "vanilla" => LoaderKind::Vanilla,
+        "fabric" => LoaderKind::Fabric,
+        "quilt" => LoaderKind::Quilt,
+        "forge" => LoaderKind::Forge,
+        "neoforge" => LoaderKind::Neoforge,
+        other => return Err(format!("unknown loader {other}").into()),
+    })
+}
+
+fn find(layout: &Layout, name: &str) -> R<Instance> {
+    let all: Vec<Instance> = Instance::list(&layout.instances())
+        .into_iter()
+        .flatten()
+        .collect();
+    all.into_iter()
+        .find(|i| i.id == name || i.config.name == name)
+        .ok_or_else(|| format!("no instance named {name}").into())
+}
+
+fn downloader(settings: &Settings) -> R<Downloader> {
+    Ok(Downloader::new(
+        settings.download_concurrency,
+        concat!(
+            "koko-launcher/",
+            env!("CARGO_PKG_VERSION"),
+            " (https://github.com/74mdi/koko-launcher)"
+        ),
+    )?)
+}
+
+#[tokio::main]
+async fn main() {
+    let cli = Cli::parse();
+    if let Err(e) = run(cli).await {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+async fn run(cli: Cli) -> R<()> {
+    let layout = Layout::new(cli.data_dir.clone().unwrap_or_else(koko_platform::data_dir));
+    let settings = Settings::load(&layout.settings_file())?;
+    match cli.cmd {
+        Cmd::Credits => println!("{CREDITS}"),
+        Cmd::List => {
+            for r in Instance::list(&layout.instances()) {
+                match r {
+                    Ok(i) => println!(
+                        "{:<24} {:<10} {:<8} {}",
+                        i.id,
+                        i.config.mc_version,
+                        i.config.loader.kind.label(),
+                        i.config.name
+                    ),
+                    Err(e) => eprintln!("broken instance: {e}"),
+                }
+            }
+        }
+        Cmd::Versions { snapshots } => {
+            let inst = Installer::new(layout.clone(), downloader(&settings)?);
+            let m = match inst.manifest().await {
+                Ok(m) => m,
+                Err(e) => inst.cached_manifest().ok_or(e)?,
+            };
+            for v in m
+                .versions
+                .iter()
+                .filter(|v| snapshots || v.kind == koko_meta::VersionKind::Release)
+            {
+                println!("{}", v.id);
+            }
+        }
+        Cmd::Create {
+            name,
+            mc,
+            loader,
+            loader_version,
+        } => {
+            let kind = loader_kind(&loader)?;
+            let inst = Installer::new(layout.clone(), downloader(&settings)?);
+            let version = match (kind, loader_version) {
+                (LoaderKind::Vanilla, _) => String::new(),
+                (_, Some(v)) => v,
+                (k, None) => inst
+                    .loader_versions(k, &mc)
+                    .await?
+                    .into_iter()
+                    .find(|(_, stable)| *stable)
+                    .map(|(v, _)| v)
+                    .ok_or("no stable loader version for that Minecraft version")?,
+            };
+            let mut cfg = InstanceConfig::new(&name, &mc, Loader { kind, version });
+            cfg.min_mem_mb = Some(settings.default_min_mem_mb);
+            cfg.max_mem_mb = Some(settings.default_max_mem_mb);
+            cfg.jvm_args = launcher::preset_args(&settings.jvm_preset);
+            let i = Instance::create(&layout.instances(), cfg)?;
+            println!(
+                "created {} ({} {} {})",
+                i.id,
+                i.config.mc_version,
+                i.config.loader.kind.label(),
+                i.config.loader.version
+            );
+        }
+        Cmd::Login => {
+            let auth = Auth::new(&settings.client_id(), downloader(&settings)?)?;
+            let code = auth.start_device().await?;
+            println!(
+                "Open {} and enter the code {}",
+                code.verification_uri, code.user_code
+            );
+            let _ = koko_platform::open_url(&code.verification_uri);
+            let tokens = auth.finish_device(&code).await?;
+            let session = auth.minecraft_session(&tokens.access_token).await?;
+            let mut accounts = Accounts::load(&layout.accounts_file())?;
+            accounts.upsert(
+                AccountRecord {
+                    uuid: session.uuid.clone(),
+                    name: session.name.clone(),
+                },
+                &tokens.refresh_token,
+                &Keychain,
+            )?;
+            accounts.save(&layout.accounts_file())?;
+            println!("signed in as {}", session.name);
+        }
+        Cmd::Accounts => {
+            let a = Accounts::load(&layout.accounts_file())?;
+            for r in &a.accounts {
+                println!(
+                    "{} {}{}",
+                    r.uuid,
+                    r.name,
+                    if r.uuid == a.active { "  (active)" } else { "" }
+                );
+            }
+        }
+        Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
+        Cmd::Java => {
+            for j in koko_core::java::detect(&layout).await {
+                println!(
+                    "Java {:<3} {:<14} {}{}",
+                    j.major,
+                    j.version,
+                    j.path.display(),
+                    if j.managed { "  (managed)" } else { "" }
+                );
+            }
+        }
+        Cmd::Ping { address } => {
+            let s = koko_core::servers::ping(&address, std::time::Duration::from_secs(8)).await?;
+            println!(
+                "{}\n{} | {}/{} players | {} ms{}",
+                s.motd,
+                s.version,
+                s.online,
+                s.max,
+                s.ping_ms,
+                if s.modded { " | modded" } else { "" }
+            );
+        }
+        Cmd::Mods { cmd } => mods(&layout, &settings, cmd).await?,
+        Cmd::Import { path } => {
+            let inst = if path.extension().is_some_and(|e| e == "mrpack") {
+                koko_core::mrpack::import(&path, &layout.instances(), &downloader(&settings)?, None)
+                    .await?
+            } else {
+                let groups = path.parent().map(|p| p.join("instgroups.json"));
+                koko_core::prism::import(&path, &layout.instances(), groups.as_deref())?
+            };
+            println!(
+                "imported as {} ({} {})",
+                inst.id,
+                inst.config.mc_version,
+                inst.config.loader.kind.label()
+            );
+        }
+        Cmd::Export { name, out } => {
+            let inst = find(&layout, &name)?;
+            koko_core::mrpack::export(&inst, &out, "1.0.0")?;
+            println!("wrote {}", out.display());
+        }
+    }
+    Ok(())
+}
+
+async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
+    if !settings.allows_network(koko_core::settings::NetPurpose::ModApis)
+        && !matches!(cmd, ModsCmd::List { .. })
+    {
+        return Err("mod APIs are switched off in settings".into());
+    }
+    match cmd {
+        ModsCmd::List { instance } => {
+            let inst = find(layout, &instance)?;
+            let list = koko_core::mods::list(&inst.mods_dir());
+            for m in &list {
+                println!(
+                    "{} {:<40} {:<24} {}",
+                    if m.enabled { "on " } else { "off" },
+                    m.file_name,
+                    m.meta.id,
+                    m.meta.version
+                );
+            }
+            for (id, files) in koko_core::mods::duplicates(&list) {
+                eprintln!("duplicate mod {id}: {}", files.join(", "));
+            }
+        }
+        ModsCmd::Search { query, mc, loader } => {
+            let m = koko_core::modrinth::Modrinth::new(downloader(settings)?);
+            let r = m
+                .search(&query, "mod", loader.as_deref(), mc.as_deref(), 0, 10)
+                .await?;
+            for h in r.hits {
+                println!(
+                    "{:<24} {:<28} {:>10} downloads  {}",
+                    h.slug, h.title, h.downloads, h.description
+                );
+            }
+        }
+        ModsCmd::Add { instance, project } => {
+            let inst = find(layout, &instance)?;
+            let loader = match inst.config.loader.kind {
+                LoaderKind::Vanilla => return Err("this instance has no mod loader".into()),
+                k => k.label().to_lowercase(),
+            };
+            let have: std::collections::BTreeSet<String> = Default::default();
+            let dl = downloader(settings)?;
+            let m = koko_core::modrinth::Modrinth::new(dl.clone());
+            let plan = m
+                .plan_install(&project, &loader, &inst.config.mc_version, &have)
+                .await?;
+            let jobs = plan.iter().map(|p| p.job(&inst.mods_dir())).collect();
+            dl.run(jobs, None).await?;
+            for p in plan {
+                println!(
+                    "installed {}{}",
+                    p.filename,
+                    if p.is_dependency {
+                        " (needed by it)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option<String>) -> R<()> {
+    let mut inst = find(layout, name)?;
+    let dl = downloader(settings)?;
+    let accounts = Accounts::load(&layout.accounts_file())?;
+    let rec = accounts
+        .active_account()
+        .ok_or("no account, run `koko login` first")?
+        .clone();
+    let store = Keychain;
+    let refresh = accounts
+        .refresh_token(&rec.uuid, &store)?
+        .ok_or("the saved sign-in is gone from the keychain, run `koko login` again")?;
+    let auth = Auth::new(&settings.client_id(), dl.clone())?;
+    let tokens = auth.refresh(&refresh).await?;
+    if tokens.refresh_token != refresh {
+        store.set(
+            &format!("refresh-token:{}", rec.uuid),
+            &tokens.refresh_token,
+        )?;
+    }
+    let session = auth.minecraft_session(&tokens.access_token).await?;
+    let account = Account {
+        name: session.name,
+        uuid: session.uuid,
+        access_token: session.access_token.clone(),
+        xuid: session.xuid,
+        client_id: settings.client_id(),
+    };
+    let installer = Installer::new(layout.clone(), dl);
+    let last = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let l2 = last.clone();
+    let cb: koko_download::OnProgress = Arc::new(move |p| {
+        let step = p.files_done / 100;
+        if l2.swap(step, std::sync::atomic::Ordering::Relaxed) != step {
+            eprintln!("downloaded {}/{} files", p.files_done, p.files_total);
+        }
+    });
+    let ready = launcher::prepare(layout, &installer, &inst, account, server, Some(cb)).await?;
+    eprintln!(
+        "Java {} at {}",
+        ready.java.version,
+        ready.java.path.display()
+    );
+    eprintln!("{}", ready.command.display_redacted(&session.access_token));
+    let started = koko_core::instance::now();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let proc = koko_launch::spawn(&ready.command, &ready.env, tx)?;
+    let mut log = String::new();
+    loop {
+        tokio::select! {
+            e = rx.recv() => match e {
+                Some(Event::Line { text, .. }) => { println!("{text}"); log.push_str(&text); log.push('\n'); }
+                Some(Event::Exited { code }) => { eprintln!("game exited with {code:?}"); break; }
+                None => break,
+            },
+            _ = tokio::signal::ctrl_c() => { eprintln!("stopping the game"); proc.stop(std::time::Duration::from_secs(10)).await; }
+        }
+    }
+    inst.record_played(started, koko_core::instance::now())?;
+    for h in koko_launch::analyze(&log) {
+        eprintln!("\n{}\n  {}", h.title, h.advice);
+    }
+    Ok(())
+}

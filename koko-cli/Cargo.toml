@@ -1,0 +1,25 @@
+[package]
+name = "koko-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Headless Koko Launcher: the `koko` command."
+
+[[bin]]
+name = "koko"
+path = "src/main.rs"
+
+[dependencies]
+koko-core = { path = "../koko-core" }
+koko-download = { path = "../koko-download" }
+koko-launch = { path = "../koko-launch" }
+koko-meta = { path = "../koko-meta" }
+koko-platform = { path = "../koko-platform" }
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
+
+[lints]
+workspace = true
