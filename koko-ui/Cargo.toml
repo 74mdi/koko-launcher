@@ -1,0 +1,26 @@
+[package]
+name = "koko-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "The Koko Launcher window, built with iced."
+
+[dependencies]
+koko-core = { path = "../koko-core" }
+koko-launch = { path = "../koko-launch" }
+koko-download = { path = "../koko-download" }
+koko-platform = { path = "../koko-platform" }
+# tiny-skia is the CPU renderer. It keeps idle memory low and runs without a GPU.
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "crisp", "svg", "advanced"] }
+tokio = { version = "1", default-features = false, features = ["sync", "macros", "rt"] }
+
+[features]
+default = []
+wgpu = ["iced/wgpu"]
+
+[lints]
+workspace = true

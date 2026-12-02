@@ -1,0 +1,1000 @@
+use crate::design::{self, palette, Palette, Theme as DTheme};
+use crate::icons::{icon, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
+use crate::style::{button_style, field_style, fill, panel, Kind};
+use iced::font::Weight;
+use iced::widget::{
+    button, column, container, pick_list, progress_bar, row, scrollable, space, text, text_input,
+    Column,
+};
+use iced::{Element, Fill, Font, Size, Task};
+use koko_core::accounts::Accounts;
+use koko_core::auth::DeviceCode;
+use koko_core::instance::{Instance, LoaderKind};
+use koko_core::modrinth::{Hit, Modrinth};
+use koko_core::mods::LocalMod;
+use koko_core::settings::Settings;
+use koko_core::{launcher, service, Layout};
+use koko_launch::Event;
+use koko_platform::Keychain;
+use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::Arc;
+use tokio::sync::Notify;
+
+const FONT_REGULAR: &[u8] = include_bytes!("../../design/fonts/PaperMono-Regular.subset.ttf");
+const FONT_MEDIUM: &[u8] = include_bytes!("../../design/fonts/PaperMono-Medium.subset.ttf");
+const FAMILY: Font = Font::with_name("Paper Mono");
+const MEDIUM: Font = Font {
+    weight: Weight::Medium,
+    ..Font::with_name("Paper Mono")
+};
+/// Lines of game output kept for the console.
+const LOG_LIMIT: usize = 3000;
+
+pub fn run() -> iced::Result {
+    iced::application(App::boot, App::update, App::view)
+        .title("Koko Launcher")
+        .theme(App::theme)
+        .font(FONT_REGULAR)
+        .font(FONT_MEDIUM)
+        .default_font(FAMILY)
+        .window_size(Size::new(1100.0, 720.0))
+        .run()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Instances,
+    Account,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Play,
+    Mods,
+    Options,
+}
+
+/// Wrapper so the loader can sit in a pick list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LoaderChoice(LoaderKind);
+
+impl fmt::Display for LoaderChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0.label())
+    }
+}
+
+const LOADERS: [LoaderChoice; 5] = [
+    LoaderChoice(LoaderKind::Vanilla),
+    LoaderChoice(LoaderKind::Fabric),
+    LoaderChoice(LoaderKind::Quilt),
+    LoaderChoice(LoaderKind::Forge),
+    LoaderChoice(LoaderKind::Neoforge),
+];
+
+#[derive(Debug, Clone)]
+enum Msg {
+    Go(Page),
+    Pick(usize),
+    Tab(Tab),
+    ToggleTheme,
+    Versions(Result<Vec<String>, String>),
+    NewToggle,
+    NewName(String),
+    NewVersion(String),
+    NewLoader(LoaderChoice),
+    NewCreate,
+    Created(Result<Box<Instance>, String>),
+    Delete,
+    OpenFolder,
+    Launch,
+    Stop,
+    Progress(usize, usize),
+    GameLine(String),
+    GameExit(Option<i32>),
+    LaunchFailed(String),
+    LoginStart,
+    LoginCode(Result<DeviceCode, String>),
+    LoginDone(Result<String, String>),
+    SignOut,
+    ModToggle(usize),
+    ModsRefresh,
+    SearchInput(String),
+    SearchRun,
+    SearchDone(Result<Vec<Hit>, String>),
+    Install(String),
+    Installed(Result<Vec<String>, String>),
+    MaxMem(String),
+    JvmArgs(String),
+    SaveOptions,
+    SetClientId(String),
+    SaveSettings,
+}
+
+struct App {
+    layout: Layout,
+    settings: Settings,
+    theme: DTheme,
+    page: Page,
+    tab: Tab,
+    instances: Vec<Instance>,
+    selected: Option<usize>,
+    versions: Vec<String>,
+    // new-instance form
+    creating: bool,
+    new_name: String,
+    new_version: Option<String>,
+    new_loader: LoaderChoice,
+    // launch
+    running: bool,
+    progress: Option<(usize, usize)>,
+    log: Vec<String>,
+    stop: Arc<Notify>,
+    // account
+    account: Option<String>,
+    login: Option<DeviceCode>,
+    // mods
+    mods: Vec<LocalMod>,
+    query: String,
+    hits: Vec<Hit>,
+    busy: bool,
+    // options
+    max_mem: String,
+    jvm_args: String,
+    client_id: String,
+    note: Option<String>,
+}
+
+fn load_instances(layout: &Layout) -> Vec<Instance> {
+    Instance::list(&layout.instances())
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+impl App {
+    fn boot() -> (App, Task<Msg>) {
+        let layout = Layout::new(koko_platform::data_dir());
+        let settings = Settings::load(&layout.settings_file()).unwrap_or_default();
+        let theme = if settings.theme == "light" {
+            DTheme::Light
+        } else {
+            DTheme::Dark
+        };
+        let account = Accounts::load(&layout.accounts_file())
+            .ok()
+            .and_then(|a| a.active_account().map(|r| r.name.clone()));
+        let instances = load_instances(&layout);
+        let selected = if instances.is_empty() { None } else { Some(0) };
+        let (l, s) = (layout.clone(), settings.clone());
+        let task = Task::perform(
+            async move { service::release_versions(&l, &s).await },
+            Msg::Versions,
+        );
+        let mut app = App {
+            client_id: settings.ms_client_id.clone(),
+            max_mem: settings.default_max_mem_mb.to_string(),
+            layout,
+            settings,
+            theme,
+            page: Page::Instances,
+            tab: Tab::Play,
+            instances,
+            selected,
+            versions: Vec::new(),
+            creating: false,
+            new_name: String::new(),
+            new_version: None,
+            new_loader: LoaderChoice(LoaderKind::Fabric),
+            running: false,
+            progress: None,
+            log: Vec::new(),
+            stop: Arc::new(Notify::new()),
+            account,
+            login: None,
+            mods: Vec::new(),
+            query: String::new(),
+            hits: Vec::new(),
+            busy: false,
+            jvm_args: String::new(),
+            note: None,
+        };
+        app.sync_selection();
+        (app, task)
+    }
+
+    fn theme(&self) -> iced::Theme {
+        let c = palette(self.theme);
+        iced::Theme::custom(
+            "koko".to_string(),
+            iced::theme::Palette {
+                background: c.bg,
+                text: c.ink,
+                primary: c.accent,
+                success: c.ok,
+                warning: c.warn,
+                danger: c.danger,
+            },
+        )
+    }
+
+    fn current(&self) -> Option<&Instance> {
+        self.selected.and_then(|i| self.instances.get(i))
+    }
+
+    /// Reload what depends on the selected instance.
+    fn sync_selection(&mut self) {
+        let info = self.current().map(|i| {
+            (
+                koko_core::mods::list(&i.mods_dir()),
+                i.config
+                    .max_mem_mb
+                    .unwrap_or(self.settings.default_max_mem_mb),
+                i.config.jvm_args.join(" "),
+            )
+        });
+        match info {
+            Some((mods, mem, args)) => {
+                self.mods = mods;
+                self.max_mem = mem.to_string();
+                self.jvm_args = args;
+            }
+            None => self.mods.clear(),
+        }
+        self.hits.clear();
+    }
+
+    fn update(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::Go(p) => self.page = p,
+            Msg::Pick(i) => {
+                self.selected = Some(i);
+                self.page = Page::Instances;
+                self.tab = Tab::Play;
+                self.note = None;
+                self.sync_selection();
+            }
+            Msg::Tab(t) => self.tab = t,
+            Msg::ToggleTheme => {
+                self.theme = if self.theme == DTheme::Dark {
+                    DTheme::Light
+                } else {
+                    DTheme::Dark
+                };
+                self.settings.theme = if self.theme == DTheme::Dark {
+                    "dark".into()
+                } else {
+                    "light".into()
+                };
+                self.save_settings();
+            }
+            Msg::Versions(r) => match r {
+                Ok(v) => {
+                    self.new_version = v.first().cloned();
+                    self.versions = v;
+                }
+                Err(e) => self.note = Some(format!("could not load versions: {e}")),
+            },
+            Msg::NewToggle => {
+                self.creating = !self.creating;
+                self.page = Page::Instances;
+            }
+            Msg::NewName(s) => self.new_name = s,
+            Msg::NewVersion(v) => self.new_version = Some(v),
+            Msg::NewLoader(l) => self.new_loader = l,
+            Msg::NewCreate => {
+                let (Some(mc), false) = (self.new_version.clone(), self.new_name.trim().is_empty())
+                else {
+                    self.note = Some("give it a name and a version".into());
+                    return Task::none();
+                };
+                self.busy = true;
+                let (l, s, name, kind) = (
+                    self.layout.clone(),
+                    self.settings.clone(),
+                    self.new_name.trim().to_string(),
+                    self.new_loader.0,
+                );
+                return Task::perform(
+                    async move { service::create_instance(&l, &s, &name, &mc, kind).await },
+                    |r| Msg::Created(r.map(Box::new)),
+                );
+            }
+            Msg::Created(r) => {
+                self.busy = false;
+                match r {
+                    Ok(_) => {
+                        self.instances = load_instances(&self.layout);
+                        self.selected = self.instances.len().checked_sub(1);
+                        self.creating = false;
+                        self.new_name.clear();
+                        self.note = None;
+                        self.sync_selection();
+                    }
+                    Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::Delete => {
+                if let Some(i) = self.current().cloned() {
+                    match i.delete() {
+                        Ok(()) => {
+                            self.instances = load_instances(&self.layout);
+                            self.selected = if self.instances.is_empty() {
+                                None
+                            } else {
+                                Some(0)
+                            };
+                            self.sync_selection();
+                        }
+                        Err(e) => self.note = Some(e.to_string()),
+                    }
+                }
+            }
+            Msg::OpenFolder => {
+                if let Some(i) = self.current() {
+                    let _ = koko_platform::open_folder(&i.game_dir());
+                }
+            }
+            Msg::Launch => return self.launch(),
+            Msg::Stop => self.stop.notify_one(),
+            Msg::Progress(d, t) => self.progress = Some((d, t)),
+            Msg::GameLine(l) => {
+                self.progress = None;
+                self.log.push(l);
+                if self.log.len() > LOG_LIMIT {
+                    self.log.drain(..self.log.len() - LOG_LIMIT);
+                }
+            }
+            Msg::GameExit(code) => {
+                self.running = false;
+                self.progress = None;
+                self.log.push(format!("game exited with {code:?}"));
+                let joined = self.log.join("\n");
+                for h in koko_launch::analyze(&joined) {
+                    self.log.push(format!("{}: {}", h.title, h.advice));
+                }
+                self.instances = load_instances(&self.layout);
+            }
+            Msg::LaunchFailed(e) => {
+                self.running = false;
+                self.progress = None;
+                self.note = Some(e);
+            }
+            Msg::LoginStart => {
+                self.note = None;
+                let s = self.settings.clone();
+                return Task::perform(
+                    async move { service::login_begin(&s).await },
+                    Msg::LoginCode,
+                );
+            }
+            Msg::LoginCode(r) => match r {
+                Ok(code) => {
+                    let _ = koko_platform::open_url(&code.verification_uri);
+                    self.login = Some(code.clone());
+                    let (l, s) = (self.layout.clone(), self.settings.clone());
+                    return Task::perform(
+                        async move { service::login_finish(&l, &s, &code, &Keychain).await },
+                        Msg::LoginDone,
+                    );
+                }
+                Err(e) => self.note = Some(e),
+            },
+            Msg::LoginDone(r) => {
+                self.login = None;
+                match r {
+                    Ok(name) => self.account = Some(name),
+                    Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::SignOut => {
+                if let Ok(mut a) = Accounts::load(&self.layout.accounts_file()) {
+                    if let Some(uuid) = a.active_account().map(|r| r.uuid.clone()) {
+                        let _ = a.remove(&uuid, &Keychain);
+                        let _ = a.save(&self.layout.accounts_file());
+                    }
+                    self.account = a.active_account().map(|r| r.name.clone());
+                }
+            }
+            Msg::ModToggle(i) => {
+                if let Some(m) = self.mods.get(i) {
+                    if let Err(e) = koko_core::mods::set_enabled(m, !m.enabled) {
+                        self.note = Some(e.to_string());
+                    }
+                }
+                self.sync_selection();
+            }
+            Msg::ModsRefresh => self.sync_selection(),
+            Msg::SearchInput(s) => self.query = s,
+            Msg::SearchRun => return self.search(),
+            Msg::SearchDone(r) => {
+                self.busy = false;
+                match r {
+                    Ok(h) => self.hits = h,
+                    Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::Install(slug) => return self.install(slug),
+            Msg::Installed(r) => {
+                self.busy = false;
+                match r {
+                    Ok(names) => self.note = Some(format!("installed {}", names.join(", "))),
+                    Err(e) => self.note = Some(e),
+                }
+                self.sync_selection();
+            }
+            Msg::MaxMem(s) => self.max_mem = s,
+            Msg::JvmArgs(s) => self.jvm_args = s,
+            Msg::SaveOptions => {
+                if let Some(idx) = self.selected {
+                    if let Some(i) = self.instances.get_mut(idx) {
+                        if let Ok(mb) = self.max_mem.trim().parse::<u32>() {
+                            i.config.max_mem_mb = Some(mb.clamp(256, 65536));
+                        }
+                        i.config.jvm_args = launcher::split_args(&self.jvm_args);
+                        self.note = Some(match i.save() {
+                            Ok(()) => "saved".to_string(),
+                            Err(e) => e.to_string(),
+                        });
+                    }
+                }
+            }
+            Msg::SetClientId(s) => self.client_id = s,
+            Msg::SaveSettings => {
+                self.settings.ms_client_id = self.client_id.trim().to_string();
+                self.save_settings();
+                self.note = Some("saved".into());
+            }
+        }
+        Task::none()
+    }
+
+    fn save_settings(&mut self) {
+        if let Err(e) = self.settings.save(&self.layout.settings_file()) {
+            self.note = Some(e.to_string());
+        }
+    }
+
+    fn search(&mut self) -> Task<Msg> {
+        let Some(i) = self.current() else {
+            return Task::none();
+        };
+        let (mc, loader) = (i.config.mc_version.clone(), i.config.loader.kind);
+        let q = self.query.clone();
+        let s = self.settings.clone();
+        self.busy = true;
+        Task::perform(
+            async move {
+                let dl = service::downloader(&s)?;
+                let l = (loader != LoaderKind::Vanilla).then(|| loader.label().to_lowercase());
+                Modrinth::new(dl)
+                    .search(&q, "mod", l.as_deref(), Some(&mc), 0, 20)
+                    .await
+                    .map(|r| r.hits)
+                    .map_err(|e| e.to_string())
+            },
+            Msg::SearchDone,
+        )
+    }
+
+    fn install(&mut self, slug: String) -> Task<Msg> {
+        let Some(i) = self.current().cloned() else {
+            return Task::none();
+        };
+        if i.config.loader.kind == LoaderKind::Vanilla {
+            self.note = Some("this instance has no mod loader".into());
+            return Task::none();
+        }
+        self.busy = true;
+        let s = self.settings.clone();
+        Task::perform(
+            async move {
+                let dl = service::downloader(&s)?;
+                let loader = i.config.loader.kind.label().to_lowercase();
+                let plan = Modrinth::new(dl.clone())
+                    .plan_install(&slug, &loader, &i.config.mc_version, &BTreeSet::new())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let jobs = plan.iter().map(|p| p.job(&i.mods_dir())).collect();
+                dl.run(jobs, None).await.map_err(|e| e.to_string())?;
+                Ok(plan.into_iter().map(|p| p.filename).collect())
+            },
+            Msg::Installed,
+        )
+    }
+
+    fn launch(&mut self) -> Task<Msg> {
+        let Some(inst) = self.current().cloned() else {
+            return Task::none();
+        };
+        if self.running {
+            return Task::none();
+        }
+        if self.account.is_none() {
+            self.note = Some("sign in with Microsoft first (Account)".into());
+            return Task::none();
+        }
+        self.running = true;
+        self.log.clear();
+        self.note = None;
+        let (layout, settings, stop) = (
+            self.layout.clone(),
+            self.settings.clone(),
+            self.stop.clone(),
+        );
+        let stream = iced::stream::channel(
+            256,
+            async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+                use iced::futures::SinkExt;
+                let account = match service::launch_account(&layout, &settings, &Keychain).await {
+                    Ok(a) => a,
+                    Err(e) => {
+                        let _ = out.send(Msg::LaunchFailed(e)).await;
+                        return;
+                    }
+                };
+                let dl = match service::downloader(&settings) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        let _ = out.send(Msg::LaunchFailed(e)).await;
+                        return;
+                    }
+                };
+                let installer = koko_core::install::Installer::new(layout.clone(), dl);
+                let tx = std::sync::Mutex::new(out.clone());
+                let cb: koko_download::OnProgress = Arc::new(move |p| {
+                    if let Ok(mut t) = tx.lock() {
+                        let _ = t.try_send(Msg::Progress(p.files_done, p.files_total));
+                    }
+                });
+                let ready =
+                    match launcher::prepare(&layout, &installer, &inst, account, None, Some(cb))
+                        .await
+                    {
+                        Ok(r) => r,
+                        Err(e) => {
+                            let _ = out.send(Msg::LaunchFailed(e.to_string())).await;
+                            return;
+                        }
+                    };
+                let (etx, mut erx) = tokio::sync::mpsc::unbounded_channel();
+                let proc = match koko_launch::spawn(&ready.command, &ready.env, etx) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let _ = out.send(Msg::LaunchFailed(e.to_string())).await;
+                        return;
+                    }
+                };
+                let started = koko_core::instance::now();
+                loop {
+                    tokio::select! {
+                        e = erx.recv() => match e {
+                            Some(Event::Line { text, .. }) => {
+                                let _ = out.send(Msg::GameLine(text)).await;
+                            }
+                            Some(Event::Exited { code }) => {
+                                let mut inst = inst.clone();
+                                let _ = inst.record_played(started, koko_core::instance::now());
+                                let _ = out.send(Msg::GameExit(code)).await;
+                                return;
+                            }
+                            None => {
+                                let _ = out.send(Msg::GameExit(None)).await;
+                                return;
+                            }
+                        },
+                        _ = stop.notified() => {
+                            proc.stop(std::time::Duration::from_secs(10)).await;
+                        }
+                    }
+                }
+            },
+        );
+        Task::run(stream, |m| m)
+    }
+}
+
+// ---------------------------------------------------------------- views
+
+fn label<'a>(p: &'static Palette, s: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
+    text(s).size(design::TEXT_SM).color(p.ink2)
+}
+
+fn heading<'a>(p: &'static Palette, s: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
+    text(s).size(design::TEXT_XL).color(p.ink).font(MEDIUM)
+}
+
+fn btn<'a>(
+    p: &'static Palette,
+    s: &'a str,
+    kind: Kind,
+    on: Option<Msg>,
+) -> iced::widget::Button<'a, Msg> {
+    let b = button(text(s).size(design::TEXT_BASE))
+        .padding([design::SPACE_2, design::SPACE_3])
+        .style(move |_, st| button_style(p, kind, st));
+    match on {
+        Some(m) => b.on_press(m),
+        None => b,
+    }
+}
+
+fn field<'a>(
+    p: &'static Palette,
+    ph: &'a str,
+    v: &'a str,
+    f: fn(String) -> Msg,
+) -> iced::widget::TextInput<'a, Msg> {
+    text_input(ph, v)
+        .on_input(f)
+        .padding(design::SPACE_2)
+        .size(design::TEXT_BASE)
+        .style(move |_, s| field_style(p, s))
+}
+
+impl App {
+    fn view(&self) -> Element<'_, Msg> {
+        let p = palette(self.theme);
+        let body: Element<Msg> = match self.page {
+            Page::Instances => self.instances_view(p),
+            Page::Account => self.account_view(p),
+            Page::Settings => self.settings_view(p),
+        };
+        let mut main = column![].spacing(design::SPACE_3);
+        if let Some(n) = &self.note {
+            main = main.push(
+                container(text(n.as_str()).size(design::TEXT_BASE).color(p.ink))
+                    .padding(design::SPACE_2)
+                    .width(Fill)
+                    .style(move |_| panel(p)),
+            );
+        }
+        main = main.push(body);
+        container(row![
+            self.sidebar(p),
+            container(scrollable(main))
+                .padding(design::SPACE_4)
+                .width(Fill)
+                .height(Fill)
+        ])
+        .style(move |_| fill(p.bg))
+        .into()
+    }
+
+    fn sidebar(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut list = Column::new().spacing(2);
+        for (i, inst) in self.instances.iter().enumerate() {
+            let sel = self.selected == Some(i) && self.page == Page::Instances && !self.creating;
+            list = list.push(
+                button(
+                    column![
+                        text(inst.config.name.as_str()).size(design::TEXT_BASE),
+                        text(format!(
+                            "{} {}",
+                            inst.config.mc_version,
+                            inst.config.loader.kind.label()
+                        ))
+                        .size(design::TEXT_XS)
+                        .color(p.ink3),
+                    ]
+                    .spacing(2),
+                )
+                .on_press(Msg::Pick(i))
+                .width(Fill)
+                .padding(design::SPACE_2)
+                .style(move |_, st| {
+                    button_style(p, if sel { Kind::Selected } else { Kind::Quiet }, st)
+                }),
+            );
+        }
+        let account = self
+            .account
+            .clone()
+            .unwrap_or_else(|| "sign in".to_string());
+        let theme_icon = if self.theme == DTheme::Dark {
+            SUN
+        } else {
+            MOON
+        };
+        container(
+            column![
+                row![
+                    text("koko").size(design::TEXT_LG).font(MEDIUM).color(p.ink),
+                    space().width(Fill),
+                    button(icon(PLUS, design::SIZE_ICON, p.ink))
+                        .on_press(Msg::NewToggle)
+                        .padding(design::SPACE_1)
+                        .style(move |_, st| button_style(p, Kind::Quiet, st)),
+                ],
+                scrollable(list).height(Fill),
+                row![
+                    button(text(account).size(design::TEXT_BASE))
+                        .on_press(Msg::Go(Page::Account))
+                        .width(Fill)
+                        .padding(design::SPACE_2)
+                        .style(move |_, st| button_style(p, Kind::Quiet, st)),
+                    button(icon(SETTINGS, design::SIZE_ICON, p.ink2))
+                        .on_press(Msg::Go(Page::Settings))
+                        .padding(design::SPACE_2)
+                        .style(move |_, st| button_style(p, Kind::Quiet, st)),
+                    button(icon(theme_icon, design::SIZE_ICON, p.ink2))
+                        .on_press(Msg::ToggleTheme)
+                        .padding(design::SPACE_2)
+                        .style(move |_, st| button_style(p, Kind::Quiet, st)),
+                ]
+                .spacing(2),
+            ]
+            .spacing(design::SPACE_3),
+        )
+        .width(design::SIZE_LIST)
+        .height(Fill)
+        .padding(design::SPACE_3)
+        .style(move |_| fill(p.surface))
+        .into()
+    }
+
+    fn instances_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        if self.creating || self.instances.is_empty() {
+            return self.new_view(p);
+        }
+        let Some(inst) = self.current() else {
+            return self.new_view(p);
+        };
+        let tabs = row![
+            self.tab_btn(p, "play", Tab::Play),
+            self.tab_btn(p, "mods", Tab::Mods),
+            self.tab_btn(p, "options", Tab::Options),
+        ]
+        .spacing(design::SPACE_1);
+        let content: Element<Msg> = match self.tab {
+            Tab::Play => self.play_view(p, inst),
+            Tab::Mods => self.mods_view(p, inst),
+            Tab::Options => self.options_view(p),
+        };
+        column![
+            heading(p, inst.config.name.as_str()),
+            label(
+                p,
+                format!(
+                    "Minecraft {} / {} {}",
+                    inst.config.mc_version,
+                    inst.config.loader.kind.label(),
+                    inst.config.loader.version
+                )
+            ),
+            tabs,
+            content,
+        ]
+        .spacing(design::SPACE_3)
+        .into()
+    }
+
+    fn tab_btn(&self, p: &'static Palette, name: &'static str, t: Tab) -> Element<'_, Msg> {
+        let sel = self.tab == t;
+        button(text(name).size(design::TEXT_BASE))
+            .on_press(Msg::Tab(t))
+            .padding([design::SPACE_1, design::SPACE_3])
+            .style(move |_, st| button_style(p, if sel { Kind::Selected } else { Kind::Quiet }, st))
+            .into()
+    }
+
+    fn new_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let create = if self.busy || self.new_name.trim().is_empty() {
+            None
+        } else {
+            Some(Msg::NewCreate)
+        };
+        column![
+            heading(p, "new instance"),
+            label(p, "name"),
+            field(p, "My instance", &self.new_name, Msg::NewName),
+            label(p, "minecraft version"),
+            pick_list(
+                self.versions.clone(),
+                self.new_version.clone(),
+                Msg::NewVersion
+            ),
+            label(p, "loader"),
+            pick_list(LOADERS, Some(self.new_loader), Msg::NewLoader),
+            btn(
+                p,
+                if self.busy { "creating..." } else { "create" },
+                Kind::Primary,
+                create
+            ),
+        ]
+        .spacing(design::SPACE_2)
+        .max_width(420)
+        .into()
+    }
+
+    fn play_view(&self, p: &'static Palette, inst: &Instance) -> Element<'_, Msg> {
+        let action = if self.running {
+            btn(p, "stop", Kind::Danger, Some(Msg::Stop))
+        } else {
+            btn(p, "play", Kind::Primary, Some(Msg::Launch))
+        };
+        let mut c = column![row![
+            action,
+            btn(p, "open folder", Kind::Quiet, Some(Msg::OpenFolder)),
+            btn(p, "delete", Kind::Quiet, Some(Msg::Delete)),
+        ]
+        .spacing(design::SPACE_2)]
+        .spacing(design::SPACE_3);
+        if inst.config.play_time_secs > 0 {
+            c = c.push(label(
+                p,
+                format!("played {} min", inst.config.play_time_secs / 60),
+            ));
+        }
+        if let Some((d, t)) = self.progress {
+            c = c.push(label(p, format!("downloading {d}/{t} files")));
+            c = c.push(progress_bar(0.0..=(t.max(1) as f32), d as f32));
+        }
+        let lines = self.log.iter().fold(Column::new(), |col, l| {
+            col.push(text(l.as_str()).size(design::TEXT_SM).color(p.ink2))
+        });
+        c.push(
+            container(scrollable(lines).height(360).width(Fill))
+                .padding(design::SPACE_2)
+                .style(move |_| panel(p)),
+        )
+        .into()
+    }
+
+    fn mods_view(&self, p: &'static Palette, _inst: &Instance) -> Element<'_, Msg> {
+        let mut installed = Column::new().spacing(2);
+        for (i, m) in self.mods.iter().enumerate() {
+            let name = if m.meta.name.is_empty() {
+                m.file_name.as_str()
+            } else {
+                m.meta.name.as_str()
+            };
+            installed = installed.push(
+                row![
+                    text(name)
+                        .size(design::TEXT_BASE)
+                        .color(if m.enabled { p.ink } else { p.ink3 })
+                        .width(Fill),
+                    text(m.meta.version.as_str())
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                    btn(
+                        p,
+                        if m.enabled { "disable" } else { "enable" },
+                        Kind::Quiet,
+                        Some(Msg::ModToggle(i))
+                    ),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
+            );
+        }
+        let mut found = Column::new().spacing(2);
+        for h in &self.hits {
+            found = found.push(
+                row![
+                    column![
+                        text(h.title.as_str()).size(design::TEXT_BASE).color(p.ink),
+                        text(h.description.as_str())
+                            .size(design::TEXT_SM)
+                            .color(p.ink3),
+                    ]
+                    .width(Fill),
+                    btn(
+                        p,
+                        "install",
+                        Kind::Primary,
+                        (!self.busy).then(|| Msg::Install(h.slug.clone()))
+                    ),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
+            );
+        }
+        column![
+            row![
+                label(p, format!("installed ({})", self.mods.len())).width(Fill),
+                button(icon(REFRESH, design::SIZE_ICON, p.ink2))
+                    .on_press(Msg::ModsRefresh)
+                    .style(move |_, st| button_style(p, Kind::Quiet, st)),
+            ],
+            installed,
+            label(p, "find on modrinth"),
+            row![
+                text_input("search mods", &self.query)
+                    .on_input(Msg::SearchInput)
+                    .on_submit(Msg::SearchRun)
+                    .padding(design::SPACE_2)
+                    .size(design::TEXT_BASE)
+                    .width(Fill)
+                    .style(move |_, s| field_style(p, s)),
+                button(icon(SEARCH, design::SIZE_ICON, p.ink))
+                    .on_press(Msg::SearchRun)
+                    .padding(design::SPACE_2)
+                    .style(move |_, st| button_style(p, Kind::Selected, st)),
+            ]
+            .spacing(design::SPACE_2),
+            found,
+        ]
+        .spacing(design::SPACE_2)
+        .into()
+    }
+
+    fn options_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        column![
+            label(p, "max memory (MB)"),
+            field(p, "4096", &self.max_mem, Msg::MaxMem),
+            label(p, "extra java arguments"),
+            field(p, "-XX:+UseG1GC", &self.jvm_args, Msg::JvmArgs),
+            btn(p, "save", Kind::Primary, Some(Msg::SaveOptions)),
+        ]
+        .spacing(design::SPACE_2)
+        .max_width(480)
+        .into()
+    }
+
+    fn account_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut c = column![heading(p, "account")].spacing(design::SPACE_3);
+        match (&self.account, &self.login) {
+            (_, Some(code)) => {
+                c = c.push(label(p, "open this page and enter the code:"));
+                c = c.push(
+                    text(code.verification_uri.as_str())
+                        .size(design::TEXT_BASE)
+                        .color(p.accent),
+                );
+                c = c.push(
+                    text(code.user_code.as_str())
+                        .size(design::TEXT_DISPLAY)
+                        .font(MEDIUM)
+                        .color(p.ink),
+                );
+                c = c.push(label(p, "waiting for you to finish in the browser"));
+            }
+            (Some(name), None) => {
+                c = c.push(
+                    text(format!("signed in as {name}"))
+                        .size(design::TEXT_MD)
+                        .color(p.ink),
+                );
+                c = c.push(btn(p, "sign out", Kind::Quiet, Some(Msg::SignOut)));
+            }
+            (None, None) => {
+                c = c.push(label(
+                    p,
+                    "Microsoft sign-in only. Koko never stores a password.",
+                ));
+                c = c.push(btn(
+                    p,
+                    "sign in with Microsoft",
+                    Kind::Primary,
+                    Some(Msg::LoginStart),
+                ));
+            }
+        }
+        c.into()
+    }
+
+    fn settings_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        column![
+            heading(p, "settings"),
+            label(
+                p,
+                "Azure client id for Microsoft sign-in (see docs/microsoft-login.md)"
+            ),
+            field(p, "client id", &self.client_id, Msg::SetClientId),
+            btn(p, "save", Kind::Primary, Some(Msg::SaveSettings)),
+            label(p, format!("data folder: {}", self.layout.root().display())),
+            label(
+                p,
+                "Koko Launcher by 7amdi (https://7amdi.is-a.dev), inspired by Prism Launcher."
+            ),
+        ]
+        .spacing(design::SPACE_2)
+        .max_width(560)
+        .into()
+    }
+}

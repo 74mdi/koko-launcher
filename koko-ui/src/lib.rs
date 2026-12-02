@@ -1,0 +1,10 @@
+//! The Koko Launcher window. Backend work lives in koko-core; this crate only draws and wires.
+mod app;
+mod icons;
+mod style;
+
+#[allow(dead_code)]
+#[path = "../../design/generated/tokens_iced.rs"]
+pub mod design;
+
+pub use app::run;
