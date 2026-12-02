@@ -91,3 +91,11 @@ async fn real_modrinth_search_and_dependencies() {
     let up = m.updates(&sha1s, "fabric", "1.21.4").await.unwrap();
     println!("updates for freshly planned files: {}", up.len());
 }
+
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn real_server_ping() {
+    let st = koko_core::servers::ping("mc.hypixel.net", std::time::Duration::from_secs(10)).await.unwrap();
+    println!("hypixel: {:?} {} {}/{} {}ms", st.motd, st.version, st.online, st.max, st.ping_ms);
+    assert!(st.max > 0);
+}

@@ -7,6 +7,7 @@ pub mod instance;
 pub mod java;
 pub mod launcher;
 pub mod modrinth;
+pub mod servers;
 pub mod mods;
 pub mod util;
 pub mod layout;
