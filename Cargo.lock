@@ -661,11 +661,12 @@ dependencies = [
 name = "koko-core"
 version = "0.0.1"
 dependencies = [
+ "hex",
  "koko-download",
- "koko-launch",
  "koko-meta",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "thiserror",
  "tokio",
