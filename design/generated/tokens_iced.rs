@@ -2,7 +2,12 @@
 use iced::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Theme { Dark, Light, Amoled, Contrast }
+pub enum Theme {
+    Dark,
+    Light,
+    Amoled,
+    Contrast,
+}
 
 pub struct Palette {
     pub bg: Color,
@@ -39,7 +44,20 @@ pub const DARK: Palette = Palette {
     danger: Color::from_rgba8(238, 154, 142, 1.000),
     mention: Color::from_rgba8(230, 194, 116, 1.000),
     scrim: Color::from_rgba8(0, 0, 0, 0.651),
-    users: [Color::from_rgba8(216, 151, 151, 1.000), Color::from_rgba8(216, 184, 151, 1.000), Color::from_rgba8(216, 216, 151, 1.000), Color::from_rgba8(184, 216, 151, 1.000), Color::from_rgba8(151, 216, 151, 1.000), Color::from_rgba8(151, 216, 184, 1.000), Color::from_rgba8(151, 216, 216, 1.000), Color::from_rgba8(151, 184, 216, 1.000), Color::from_rgba8(151, 151, 216, 1.000), Color::from_rgba8(184, 151, 216, 1.000), Color::from_rgba8(216, 151, 216, 1.000), Color::from_rgba8(216, 151, 184, 1.000)],
+    users: [
+        Color::from_rgba8(216, 151, 151, 1.000),
+        Color::from_rgba8(216, 184, 151, 1.000),
+        Color::from_rgba8(216, 216, 151, 1.000),
+        Color::from_rgba8(184, 216, 151, 1.000),
+        Color::from_rgba8(151, 216, 151, 1.000),
+        Color::from_rgba8(151, 216, 184, 1.000),
+        Color::from_rgba8(151, 216, 216, 1.000),
+        Color::from_rgba8(151, 184, 216, 1.000),
+        Color::from_rgba8(151, 151, 216, 1.000),
+        Color::from_rgba8(184, 151, 216, 1.000),
+        Color::from_rgba8(216, 151, 216, 1.000),
+        Color::from_rgba8(216, 151, 184, 1.000),
+    ],
 };
 
 pub const LIGHT: Palette = Palette {
@@ -58,7 +76,20 @@ pub const LIGHT: Palette = Palette {
     danger: Color::from_rgba8(178, 59, 44, 1.000),
     mention: Color::from_rgba8(138, 95, 10, 1.000),
     scrim: Color::from_rgba8(0, 0, 0, 0.322),
-    users: [Color::from_rgba8(111, 32, 32, 1.000), Color::from_rgba8(111, 71, 32, 1.000), Color::from_rgba8(111, 111, 32, 1.000), Color::from_rgba8(71, 111, 32, 1.000), Color::from_rgba8(32, 111, 32, 1.000), Color::from_rgba8(32, 111, 71, 1.000), Color::from_rgba8(32, 111, 111, 1.000), Color::from_rgba8(32, 71, 111, 1.000), Color::from_rgba8(32, 32, 111, 1.000), Color::from_rgba8(71, 32, 111, 1.000), Color::from_rgba8(111, 32, 111, 1.000), Color::from_rgba8(111, 32, 71, 1.000)],
+    users: [
+        Color::from_rgba8(111, 32, 32, 1.000),
+        Color::from_rgba8(111, 71, 32, 1.000),
+        Color::from_rgba8(111, 111, 32, 1.000),
+        Color::from_rgba8(71, 111, 32, 1.000),
+        Color::from_rgba8(32, 111, 32, 1.000),
+        Color::from_rgba8(32, 111, 71, 1.000),
+        Color::from_rgba8(32, 111, 111, 1.000),
+        Color::from_rgba8(32, 71, 111, 1.000),
+        Color::from_rgba8(32, 32, 111, 1.000),
+        Color::from_rgba8(71, 32, 111, 1.000),
+        Color::from_rgba8(111, 32, 111, 1.000),
+        Color::from_rgba8(111, 32, 71, 1.000),
+    ],
 };
 
 pub const AMOLED: Palette = Palette {
@@ -77,7 +108,20 @@ pub const AMOLED: Palette = Palette {
     danger: Color::from_rgba8(238, 154, 142, 1.000),
     mention: Color::from_rgba8(230, 194, 116, 1.000),
     scrim: Color::from_rgba8(0, 0, 0, 0.800),
-    users: [Color::from_rgba8(216, 151, 151, 1.000), Color::from_rgba8(216, 184, 151, 1.000), Color::from_rgba8(216, 216, 151, 1.000), Color::from_rgba8(184, 216, 151, 1.000), Color::from_rgba8(151, 216, 151, 1.000), Color::from_rgba8(151, 216, 184, 1.000), Color::from_rgba8(151, 216, 216, 1.000), Color::from_rgba8(151, 184, 216, 1.000), Color::from_rgba8(151, 151, 216, 1.000), Color::from_rgba8(184, 151, 216, 1.000), Color::from_rgba8(216, 151, 216, 1.000), Color::from_rgba8(216, 151, 184, 1.000)],
+    users: [
+        Color::from_rgba8(216, 151, 151, 1.000),
+        Color::from_rgba8(216, 184, 151, 1.000),
+        Color::from_rgba8(216, 216, 151, 1.000),
+        Color::from_rgba8(184, 216, 151, 1.000),
+        Color::from_rgba8(151, 216, 151, 1.000),
+        Color::from_rgba8(151, 216, 184, 1.000),
+        Color::from_rgba8(151, 216, 216, 1.000),
+        Color::from_rgba8(151, 184, 216, 1.000),
+        Color::from_rgba8(151, 151, 216, 1.000),
+        Color::from_rgba8(184, 151, 216, 1.000),
+        Color::from_rgba8(216, 151, 216, 1.000),
+        Color::from_rgba8(216, 151, 184, 1.000),
+    ],
 };
 
 pub const CONTRAST: Palette = Palette {
@@ -96,11 +140,29 @@ pub const CONTRAST: Palette = Palette {
     danger: Color::from_rgba8(255, 138, 122, 1.000),
     mention: Color::from_rgba8(255, 225, 77, 1.000),
     scrim: Color::from_rgba8(0, 0, 0, 0.902),
-    users: [Color::from_rgba8(216, 151, 151, 1.000), Color::from_rgba8(216, 184, 151, 1.000), Color::from_rgba8(216, 216, 151, 1.000), Color::from_rgba8(184, 216, 151, 1.000), Color::from_rgba8(151, 216, 151, 1.000), Color::from_rgba8(151, 216, 184, 1.000), Color::from_rgba8(151, 216, 216, 1.000), Color::from_rgba8(151, 184, 216, 1.000), Color::from_rgba8(151, 151, 216, 1.000), Color::from_rgba8(184, 151, 216, 1.000), Color::from_rgba8(216, 151, 216, 1.000), Color::from_rgba8(216, 151, 184, 1.000)],
+    users: [
+        Color::from_rgba8(216, 151, 151, 1.000),
+        Color::from_rgba8(216, 184, 151, 1.000),
+        Color::from_rgba8(216, 216, 151, 1.000),
+        Color::from_rgba8(184, 216, 151, 1.000),
+        Color::from_rgba8(151, 216, 151, 1.000),
+        Color::from_rgba8(151, 216, 184, 1.000),
+        Color::from_rgba8(151, 216, 216, 1.000),
+        Color::from_rgba8(151, 184, 216, 1.000),
+        Color::from_rgba8(151, 151, 216, 1.000),
+        Color::from_rgba8(184, 151, 216, 1.000),
+        Color::from_rgba8(216, 151, 216, 1.000),
+        Color::from_rgba8(216, 151, 184, 1.000),
+    ],
 };
 
 pub fn palette(t: Theme) -> &'static Palette {
-    match t { Theme::Dark => &DARK, Theme::Light => &LIGHT, Theme::Amoled => &AMOLED, Theme::Contrast => &CONTRAST }
+    match t {
+        Theme::Dark => &DARK,
+        Theme::Light => &LIGHT,
+        Theme::Amoled => &AMOLED,
+        Theme::Contrast => &CONTRAST,
+    }
 }
 
 pub const TEXT_XS: f32 = 11.0;
