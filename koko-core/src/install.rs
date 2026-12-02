@@ -77,11 +77,19 @@ struct LoaderVer {
 
 impl Installer {
     pub fn new(layout: Layout, dl: Downloader) -> Installer {
-        Installer { layout, dl, endpoints: Endpoints::default() }
+        Installer {
+            layout,
+            dl,
+            endpoints: Endpoints::default(),
+        }
     }
 
     pub async fn manifest(&self) -> Result<Manifest, CoreError> {
-        let text = self.dl.get_text(&self.endpoints.manifest).await.map_err(dl)?;
+        let text = self
+            .dl
+            .get_text(&self.endpoints.manifest)
+            .await
+            .map_err(dl)?;
         // Keep a copy so the version picker works offline.
         let cache = self.layout.cache().join("version_manifest.json");
         let _ = tokio::fs::create_dir_all(self.layout.cache()).await;
@@ -91,7 +99,8 @@ impl Installer {
 
     /// The manifest from disk if we ever fetched it, for offline use.
     pub fn cached_manifest(&self) -> Option<Manifest> {
-        let text = std::fs::read_to_string(self.layout.cache().join("version_manifest.json")).ok()?;
+        let text =
+            std::fs::read_to_string(self.layout.cache().join("version_manifest.json")).ok()?;
         Manifest::parse(&text).ok()
     }
 
@@ -114,16 +123,33 @@ impl Installer {
     }
 
     /// Loader versions for a Minecraft version, newest first. Fabric and Quilt only for now.
-    pub async fn loader_versions(&self, kind: LoaderKind, mc: &str) -> Result<Vec<(String, bool)>, CoreError> {
+    pub async fn loader_versions(
+        &self,
+        kind: LoaderKind,
+        mc: &str,
+    ) -> Result<Vec<(String, bool)>, CoreError> {
         let base = match kind {
             LoaderKind::Fabric => &self.endpoints.fabric_meta,
             LoaderKind::Quilt => &self.endpoints.quilt_meta,
             LoaderKind::Vanilla => return Ok(Vec::new()),
-            other => return Err(CoreError::Invalid(format!("{} versions are not supported yet", other.label()))),
+            other => {
+                return Err(CoreError::Invalid(format!(
+                    "{} versions are not supported yet",
+                    other.label()
+                )))
+            }
         };
-        let text = self.dl.get_text(&format!("{base}/versions/loader/{mc}")).await.map_err(dl)?;
-        let items: Vec<LoaderListItem> = serde_json::from_str(&text).map_err(|e| CoreError::Config(e.to_string()))?;
-        Ok(items.into_iter().map(|i| (i.loader.version, i.loader.stable)).collect())
+        let text = self
+            .dl
+            .get_text(&format!("{base}/versions/loader/{mc}"))
+            .await
+            .map_err(dl)?;
+        let items: Vec<LoaderListItem> =
+            serde_json::from_str(&text).map_err(|e| CoreError::Config(e.to_string()))?;
+        Ok(items
+            .into_iter()
+            .map(|i| (i.loader.version, i.loader.stable))
+            .collect())
     }
 
     /// The version to launch: vanilla, or the loader profile merged over vanilla.
@@ -133,12 +159,20 @@ impl Installer {
             LoaderKind::Vanilla => return Ok(vanilla),
             LoaderKind::Fabric => &self.endpoints.fabric_meta,
             LoaderKind::Quilt => &self.endpoints.quilt_meta,
-            other => return Err(CoreError::Invalid(format!("{} is not supported yet", other.label()))),
+            other => {
+                return Err(CoreError::Invalid(format!(
+                    "{} is not supported yet",
+                    other.label()
+                )))
+            }
         };
         if loader.version.is_empty() {
             return Err(CoreError::Invalid("pick a loader version".into()));
         }
-        let url = format!("{base}/versions/loader/{mc}/{}/profile/json", loader.version);
+        let url = format!(
+            "{base}/versions/loader/{mc}/{}/profile/json",
+            loader.version
+        );
         let text = self.dl.get_text(&url).await.map_err(dl)?;
         let profile = VersionJson::parse(&text).map_err(meta)?;
         // Keep the profile on disk, so the instance can start without the meta server.
@@ -151,7 +185,13 @@ impl Installer {
     }
 
     /// Download the client jar, libraries, assets and log config for `version`.
-    pub async fn install(&self, version: VersionJson, vanilla_id: &str, game_dir: &std::path::Path, on_progress: Option<OnProgress>) -> Result<Prepared, CoreError> {
+    pub async fn install(
+        &self,
+        version: VersionJson,
+        vanilla_id: &str,
+        game_dir: &std::path::Path,
+        on_progress: Option<OnProgress>,
+    ) -> Result<Prepared, CoreError> {
         let env = Env::current();
         let libs = self.layout.libraries();
         let mut jobs: Vec<Job> = Vec::new();
@@ -178,23 +218,51 @@ impl Installer {
             jobs.push(j);
         }
 
-        let client = version.downloads.client.clone().ok_or_else(|| CoreError::Invalid("version has no client jar".into()))?;
+        let client = version
+            .downloads
+            .client
+            .clone()
+            .ok_or_else(|| CoreError::Invalid("version has no client jar".into()))?;
         let client_path = self.layout.version_jar(vanilla_id);
-        jobs.push(Job::new(&client.url, &client_path).sha1(&client.sha1).size(client.size));
+        jobs.push(
+            Job::new(&client.url, &client_path)
+                .sha1(&client.sha1)
+                .size(client.size),
+        );
         classpath.push(client_path);
 
         let mut logging_config = None;
         if let Some(l) = version.logging.as_ref().and_then(|l| l.client.as_ref()) {
             let p = self.layout.assets().join("log_configs").join(&l.file.id);
-            jobs.push(Job::new(&l.file.url, &p).sha1(&l.file.sha1).size(l.file.size));
+            jobs.push(
+                Job::new(&l.file.url, &p)
+                    .sha1(&l.file.sha1)
+                    .size(l.file.size),
+            );
             logging_config = Some(p);
         }
 
-        let idx_ref = version.asset_index.clone().ok_or_else(|| CoreError::Invalid("version has no asset index".into()))?;
-        let idx_path = self.layout.assets().join("indexes").join(format!("{}.json", idx_ref.id));
+        let idx_ref = version
+            .asset_index
+            .clone()
+            .ok_or_else(|| CoreError::Invalid("version has no asset index".into()))?;
+        let idx_path = self
+            .layout
+            .assets()
+            .join("indexes")
+            .join(format!("{}.json", idx_ref.id));
         // The index first, because it tells us which objects to fetch.
-        self.dl.run(vec![Job::new(&idx_ref.url, &idx_path).sha1(&idx_ref.sha1).size(idx_ref.size)], None).await.map_err(dl)?;
-        let index: AssetIndex = serde_json::from_str(&std::fs::read_to_string(&idx_path)?).map_err(|e| CoreError::Config(e.to_string()))?;
+        self.dl
+            .run(
+                vec![Job::new(&idx_ref.url, &idx_path)
+                    .sha1(&idx_ref.sha1)
+                    .size(idx_ref.size)],
+                None,
+            )
+            .await
+            .map_err(dl)?;
+        let index: AssetIndex = serde_json::from_str(&std::fs::read_to_string(&idx_path)?)
+            .map_err(|e| CoreError::Config(e.to_string()))?;
         let objects = self.layout.assets().join("objects");
         let mut seen = std::collections::BTreeSet::new();
         for o in index.objects.values() {
@@ -202,13 +270,24 @@ impl Installer {
                 continue;
             }
             let prefix = &o.hash[..2];
-            jobs.push(Job::new(format!("{}/{prefix}/{}", self.endpoints.resources, o.hash), objects.join(prefix).join(&o.hash)).sha1(&o.hash).size(o.size));
+            jobs.push(
+                Job::new(
+                    format!("{}/{prefix}/{}", self.endpoints.resources, o.hash),
+                    objects.join(prefix).join(&o.hash),
+                )
+                .sha1(&o.hash)
+                .size(o.size),
+            );
         }
 
         self.dl.run(jobs, on_progress).await.map_err(dl)?;
 
         let legacy_assets_dir = if index.map_to_resources || index.is_virtual {
-            let target = if index.map_to_resources { game_dir.join("resources") } else { self.layout.assets().join("virtual").join(&idx_ref.id) };
+            let target = if index.map_to_resources {
+                game_dir.join("resources")
+            } else {
+                self.layout.assets().join("virtual").join(&idx_ref.id)
+            };
             for (name, o) in &index.objects {
                 let src = objects.join(&o.hash[..2.min(o.hash.len())]).join(&o.hash);
                 let dest = target.join(name);
@@ -225,7 +304,14 @@ impl Installer {
             None
         };
 
-        Ok(Prepared { version, classpath, assets_root: self.layout.assets(), legacy_assets_dir, logging_config, native_jars })
+        Ok(Prepared {
+            version,
+            classpath,
+            assets_root: self.layout.assets(),
+            legacy_assets_dir,
+            logging_config,
+            native_jars,
+        })
     }
 }
 

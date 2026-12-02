@@ -20,7 +20,9 @@ pub async fn start() -> Server {
     let (f2, h2) = (files.clone(), hits.clone());
     tokio::spawn(async move {
         loop {
-            let Ok((mut s, _)) = l.accept().await else { return };
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
             let (files, hits) = (f2.clone(), h2.clone());
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
@@ -30,8 +32,14 @@ pub async fn start() -> Server {
                 hits.lock().unwrap().push(path.clone());
                 let body = files.lock().unwrap().get(&path).cloned();
                 let head = match &body {
-                    Some(b) => format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", b.len()),
-                    None => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string(),
+                    Some(b) => format!(
+                        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        b.len()
+                    ),
+                    None => {
+                        "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_string()
+                    }
                 };
                 let _ = s.write_all(head.as_bytes()).await;
                 if let Some(b) = body {
@@ -45,6 +53,9 @@ pub async fn start() -> Server {
 
 impl Server {
     pub fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
-        self.files.lock().unwrap().insert(path.to_string(), body.into());
+        self.files
+            .lock()
+            .unwrap()
+            .insert(path.to_string(), body.into());
     }
 }

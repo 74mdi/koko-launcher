@@ -110,7 +110,10 @@ impl InstanceConfig {
 }
 
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone)]
@@ -175,13 +178,22 @@ impl Instance {
 
     pub fn load(dir: &Path) -> Result<Instance, CoreError> {
         let text = fs::read_to_string(dir.join(CONFIG_FILE))?;
-        let config: InstanceConfig = toml::from_str(&text).map_err(|e| CoreError::Config(format!("{}: {e}", dir.display())))?;
-        let id = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        Ok(Instance { id, dir: dir.to_path_buf(), config })
+        let config: InstanceConfig = toml::from_str(&text)
+            .map_err(|e| CoreError::Config(format!("{}: {e}", dir.display())))?;
+        let id = dir
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        Ok(Instance {
+            id,
+            dir: dir.to_path_buf(),
+            config,
+        })
     }
 
     pub fn save(&self) -> Result<(), CoreError> {
-        let text = toml::to_string_pretty(&self.config).map_err(|e| CoreError::Config(e.to_string()))?;
+        let text =
+            toml::to_string_pretty(&self.config).map_err(|e| CoreError::Config(e.to_string()))?;
         // Write then rename so a crash never leaves half a config.
         let tmp = self.dir.join(format!("{CONFIG_FILE}.tmp"));
         fs::write(&tmp, text)?;
@@ -191,8 +203,14 @@ impl Instance {
 
     /// Every instance under `instances_root`. Folders with a broken config are returned as errors, not hidden.
     pub fn list(instances_root: &Path) -> Vec<Result<Instance, CoreError>> {
-        let Ok(rd) = fs::read_dir(instances_root) else { return Vec::new() };
-        let mut dirs: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.join(CONFIG_FILE).is_file()).collect();
+        let Ok(rd) = fs::read_dir(instances_root) else {
+            return Vec::new();
+        };
+        let mut dirs: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.join(CONFIG_FILE).is_file())
+            .collect();
         dirs.sort();
         dirs.iter().map(|d| Instance::load(d)).collect()
     }
@@ -249,7 +267,14 @@ mod tests {
     use super::*;
 
     fn cfg(name: &str) -> InstanceConfig {
-        InstanceConfig::new(name, "1.21.4", Loader { kind: LoaderKind::Fabric, version: "0.16.9".into() })
+        InstanceConfig::new(
+            name,
+            "1.21.4",
+            Loader {
+                kind: LoaderKind::Fabric,
+                version: "0.16.9".into(),
+            },
+        )
     }
 
     #[test]
@@ -322,7 +347,11 @@ mod tests {
     fn old_config_with_missing_fields_still_loads() {
         let d = tempfile::tempdir().unwrap();
         fs::create_dir_all(d.path().join("old")).unwrap();
-        fs::write(d.path().join("old").join(CONFIG_FILE), "name = \"Old\"\nmc_version = \"1.12.2\"\n").unwrap();
+        fs::write(
+            d.path().join("old").join(CONFIG_FILE),
+            "name = \"Old\"\nmc_version = \"1.12.2\"\n",
+        )
+        .unwrap();
         let i = Instance::load(&d.path().join("old")).unwrap();
         assert_eq!(i.config.loader.kind, LoaderKind::Vanilla);
     }

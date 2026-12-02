@@ -11,24 +11,65 @@ use koko_meta::Env;
 #[ignore = "needs the network"]
 async fn real_versions_parse_and_resolve() {
     let dir = tempfile::tempdir().unwrap();
-    let inst = Installer::new(Layout::new(dir.path()), Downloader::new(8, "koko-launcher-test").unwrap());
+    let inst = Installer::new(
+        Layout::new(dir.path()),
+        Downloader::new(8, "koko-launcher-test").unwrap(),
+    );
     let m = inst.manifest().await.unwrap();
-    println!("manifest: {} versions, latest release {}", m.versions.len(), m.latest.release);
+    println!(
+        "manifest: {} versions, latest release {}",
+        m.versions.len(),
+        m.latest.release
+    );
     assert!(m.versions.len() > 500);
     let env = Env::current();
-    for id in [m.latest.release.as_str(), "1.21.4", "1.16.5", "1.12.2", "1.8.9", "1.7.10", "b1.7.3"] {
+    for id in [
+        m.latest.release.as_str(),
+        "1.21.4",
+        "1.16.5",
+        "1.12.2",
+        "1.8.9",
+        "1.7.10",
+        "b1.7.3",
+    ] {
         let v = inst.resolve(id, &Loader::default()).await.unwrap();
         let cp = v.classpath_files(&env).unwrap();
         let nat = v.natives_files(&env).unwrap();
-        println!("{id}: java {} main {:?} libs {} natives {} legacy_args {}", v.required_java(), v.main_class, cp.len(), nat.len(), v.minecraft_arguments.is_some());
+        println!(
+            "{id}: java {} main {:?} libs {} natives {} legacy_args {}",
+            v.required_java(),
+            v.main_class,
+            cp.len(),
+            nat.len(),
+            v.minecraft_arguments.is_some()
+        );
         assert!(v.main_class.is_some());
         assert!(v.downloads.client.is_some());
     }
-    let fabric = inst.loader_versions(LoaderKind::Fabric, "1.21.4").await.unwrap();
+    let fabric = inst
+        .loader_versions(LoaderKind::Fabric, "1.21.4")
+        .await
+        .unwrap();
     println!("fabric loaders for 1.21.4: {}", fabric.len());
     let (ver, _) = fabric.iter().find(|(_, stable)| *stable).cloned().unwrap();
-    let merged = inst.resolve("1.21.4", &Loader { kind: LoaderKind::Fabric, version: ver }).await.unwrap();
-    println!("fabric merged main class {:?}, {} libs", merged.main_class, merged.libraries.len());
-    let quilt = inst.loader_versions(LoaderKind::Quilt, "1.21.4").await.unwrap();
+    let merged = inst
+        .resolve(
+            "1.21.4",
+            &Loader {
+                kind: LoaderKind::Fabric,
+                version: ver,
+            },
+        )
+        .await
+        .unwrap();
+    println!(
+        "fabric merged main class {:?}, {} libs",
+        merged.main_class,
+        merged.libraries.len()
+    );
+    let quilt = inst
+        .loader_versions(LoaderKind::Quilt, "1.21.4")
+        .await
+        .unwrap();
     println!("quilt loaders for 1.21.4: {}", quilt.len());
 }

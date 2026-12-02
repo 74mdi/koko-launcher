@@ -3,6 +3,7 @@
 
 pub mod install;
 pub mod instance;
+pub mod java;
 pub mod layout;
 
 pub use instance::{Instance, InstanceConfig, Loader, LoaderKind};
