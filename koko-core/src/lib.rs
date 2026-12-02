@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod auth;
+pub mod curseforge;
 pub mod forge;
 pub mod install;
 pub mod instance;

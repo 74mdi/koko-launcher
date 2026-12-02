@@ -69,6 +69,19 @@ impl Index {
     }
 }
 
+/// A zip that has a CurseForge `manifest.json` and no Modrinth index.
+pub fn is_curseforge_pack(path: &Path) -> bool {
+    let Ok(f) = fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut z) = zip::ZipArchive::new(f) else {
+        return false;
+    };
+    let has_manifest = z.by_name("manifest.json").is_ok();
+    let has_index = z.by_name("modrinth.index.json").is_ok();
+    has_manifest && !has_index
+}
+
 /// A relative path that stays inside its folder.
 pub fn safe_relative(p: &str) -> Option<PathBuf> {
     let path = Path::new(p);
@@ -109,7 +122,7 @@ pub fn read_index(pack: &Path) -> Result<Index, CoreError> {
     Ok(idx)
 }
 
-fn extract_overrides(pack: &Path, game_dir: &Path) -> Result<usize, CoreError> {
+pub(crate) fn extract_overrides(pack: &Path, game_dir: &Path) -> Result<usize, CoreError> {
     let mut z = zip::ZipArchive::new(fs::File::open(pack)?)
         .map_err(|e| CoreError::Invalid(e.to_string()))?;
     let mut n = 0;
