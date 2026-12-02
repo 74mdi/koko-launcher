@@ -85,7 +85,10 @@ pub struct Version {
 
 impl Version {
     pub fn primary_file(&self) -> Option<&VersionFile> {
-        self.files.iter().find(|f| f.primary).or_else(|| self.files.first())
+        self.files
+            .iter()
+            .find(|f| f.primary)
+            .or_else(|| self.files.first())
     }
 }
 
@@ -104,7 +107,11 @@ pub struct Planned {
 impl Planned {
     pub fn job(&self, dir: &Path) -> Job {
         let mut j = Job::new(&self.url, dir.join(&self.filename));
-        j.hash = Some(if self.sha512.is_empty() { Hash::Sha1(self.sha1.clone()) } else { Hash::Sha512(self.sha512.clone()) });
+        j.hash = Some(if self.sha512.is_empty() {
+            Hash::Sha1(self.sha1.clone())
+        } else {
+            Hash::Sha512(self.sha512.clone())
+        });
         j
     }
 }
@@ -120,16 +127,34 @@ fn json_list(items: &[&str]) -> String {
 
 impl Modrinth {
     pub fn new(dl: Downloader) -> Modrinth {
-        Modrinth { dl, base: API.to_string() }
+        Modrinth {
+            dl,
+            base: API.to_string(),
+        }
     }
 
-    async fn get<T: for<'de> Deserialize<'de>>(&self, path_and_query: &str) -> Result<T, CoreError> {
-        let text = self.dl.get_text(&format!("{}{path_and_query}", self.base)).await.map_err(|e| CoreError::Invalid(e.to_string()))?;
+    async fn get<T: for<'de> Deserialize<'de>>(
+        &self,
+        path_and_query: &str,
+    ) -> Result<T, CoreError> {
+        let text = self
+            .dl
+            .get_text(&format!("{}{path_and_query}", self.base))
+            .await
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
         serde_json::from_str(&text).map_err(|e| CoreError::Config(format!("modrinth reply: {e}")))
     }
 
     /// `project_type` is one of mod, modpack, resourcepack, shader. `loader` and `mc` narrow the search.
-    pub async fn search(&self, query: &str, project_type: &str, loader: Option<&str>, mc: Option<&str>, offset: u32, limit: u32) -> Result<SearchResult, CoreError> {
+    pub async fn search(
+        &self,
+        query: &str,
+        project_type: &str,
+        loader: Option<&str>,
+        mc: Option<&str>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<SearchResult, CoreError> {
         let mut facets: Vec<Vec<String>> = vec![vec![format!("project_type:{project_type}")]];
         if let Some(l) = loader {
             facets.push(vec![format!("categories:{l}")]);
@@ -138,10 +163,20 @@ impl Modrinth {
             facets.push(vec![format!("versions:{v}")]);
         }
         let f = serde_json::to_string(&facets).unwrap_or_default();
-        self.get(&format!("/search?query={}&facets={}&offset={offset}&limit={limit}", urlenc(query), urlenc(&f))).await
+        self.get(&format!(
+            "/search?query={}&facets={}&offset={offset}&limit={limit}",
+            urlenc(query),
+            urlenc(&f)
+        ))
+        .await
     }
 
-    pub async fn versions(&self, project: &str, loader: Option<&str>, mc: Option<&str>) -> Result<Vec<Version>, CoreError> {
+    pub async fn versions(
+        &self,
+        project: &str,
+        loader: Option<&str>,
+        mc: Option<&str>,
+    ) -> Result<Vec<Version>, CoreError> {
         let mut q = String::new();
         if let Some(l) = loader {
             q.push_str(&format!("&loaders={}", urlenc(&json_list(&[l]))));
@@ -150,7 +185,8 @@ impl Modrinth {
             q.push_str(&format!("&game_versions={}", urlenc(&json_list(&[v]))));
         }
         let q = q.trim_start_matches('&');
-        self.get(&format!("/project/{}/version?{q}", urlenc(project))).await
+        self.get(&format!("/project/{}/version?{q}", urlenc(project)))
+            .await
     }
 
     async fn version_by_id(&self, id: &str) -> Result<Version, CoreError> {
@@ -159,23 +195,36 @@ impl Modrinth {
 
     /// Everything needed to install `project`: its newest matching release plus required dependencies, recursively.
     /// Projects in `installed` (project ids) are skipped.
-    pub async fn plan_install(&self, project: &str, loader: &str, mc: &str, installed: &BTreeSet<String>) -> Result<Vec<Planned>, CoreError> {
+    pub async fn plan_install(
+        &self,
+        project: &str,
+        loader: &str,
+        mc: &str,
+        installed: &BTreeSet<String>,
+    ) -> Result<Vec<Planned>, CoreError> {
         let mut out: Vec<Planned> = Vec::new();
         let mut seen: BTreeSet<String> = installed.clone();
-        let mut queue: Vec<(String, Option<String>, bool)> = vec![(project.to_string(), None, false)];
+        let mut queue: Vec<(String, Option<String>, bool)> =
+            vec![(project.to_string(), None, false)];
         while let Some((proj, version_id, is_dep)) = queue.pop() {
             let version = match version_id {
                 Some(id) => self.version_by_id(&id).await?,
                 None => {
                     let list = self.versions(&proj, Some(loader), Some(mc)).await?;
                     // Newest release first, then beta, then alpha. Modrinth lists newest first.
-                    pick_version(list).ok_or_else(|| CoreError::NotFound(format!("no {loader} build of {proj} for Minecraft {mc}")))?
+                    pick_version(list).ok_or_else(|| {
+                        CoreError::NotFound(format!(
+                            "no {loader} build of {proj} for Minecraft {mc}"
+                        ))
+                    })?
                 }
             };
             if !seen.insert(version.project_id.clone()) {
                 continue;
             }
-            let file = version.primary_file().ok_or_else(|| CoreError::NotFound(format!("{} has no files", version.id)))?;
+            let file = version
+                .primary_file()
+                .ok_or_else(|| CoreError::NotFound(format!("{} has no files", version.id)))?;
             out.push(Planned {
                 project_id: version.project_id.clone(),
                 version_id: version.id.clone(),
@@ -197,7 +246,12 @@ impl Modrinth {
     }
 
     /// For each installed file's sha1, the newest matching version, when it differs from the installed one.
-    pub async fn updates(&self, sha1s: &[String], loader: &str, mc: &str) -> Result<BTreeMap<String, Version>, CoreError> {
+    pub async fn updates(
+        &self,
+        sha1s: &[String],
+        loader: &str,
+        mc: &str,
+    ) -> Result<BTreeMap<String, Version>, CoreError> {
         let body = serde_json::json!({"hashes": sha1s, "algorithm": "sha1", "loaders": [loader], "game_versions": [mc]});
         let r = self
             .dl
@@ -208,9 +262,20 @@ impl Modrinth {
             .send()
             .await
             .map_err(|e| CoreError::Invalid(e.to_string()))?;
-        let text = r.text().await.map_err(|e| CoreError::Invalid(e.to_string()))?;
-        let map: BTreeMap<String, Version> = serde_json::from_str(&text).map_err(|e| CoreError::Config(format!("modrinth reply: {e}")))?;
-        Ok(map.into_iter().filter(|(old, v)| !v.files.iter().any(|f| f.hashes.sha1.eq_ignore_ascii_case(old))).collect())
+        let text = r
+            .text()
+            .await
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        let map: BTreeMap<String, Version> = serde_json::from_str(&text)
+            .map_err(|e| CoreError::Config(format!("modrinth reply: {e}")))?;
+        Ok(map
+            .into_iter()
+            .filter(|(old, v)| {
+                !v.files
+                    .iter()
+                    .any(|f| f.hashes.sha1.eq_ignore_ascii_case(old))
+            })
+            .collect())
     }
 }
 
@@ -246,7 +311,12 @@ mod tests {
     fn prefers_release_over_newer_beta() {
         let got = pick_version(vec![v("3", "beta"), v("2", "release"), v("1", "release")]).unwrap();
         assert_eq!(got.id, "2");
-        assert_eq!(pick_version(vec![v("a", "alpha"), v("b", "beta")]).unwrap().id, "b");
+        assert_eq!(
+            pick_version(vec![v("a", "alpha"), v("b", "beta")])
+                .unwrap()
+                .id,
+            "b"
+        );
         assert!(pick_version(vec![]).is_none());
     }
 

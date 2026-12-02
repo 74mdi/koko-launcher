@@ -78,11 +78,27 @@ async fn real_versions_parse_and_resolve() {
 #[ignore = "needs the network"]
 async fn real_modrinth_search_and_dependencies() {
     use koko_core::modrinth::Modrinth;
-    let m = Modrinth::new(Downloader::new(4, "koko-launcher-test (https://github.com/74mdi/koko-launcher)").unwrap());
-    let r = m.search("sodium", "mod", Some("fabric"), Some("1.21.4"), 0, 5).await.unwrap();
-    println!("search: {} total, first {:?}", r.total_hits, r.hits.first().map(|h| &h.title));
+    let m = Modrinth::new(
+        Downloader::new(
+            4,
+            "koko-launcher-test (https://github.com/74mdi/koko-launcher)",
+        )
+        .unwrap(),
+    );
+    let r = m
+        .search("sodium", "mod", Some("fabric"), Some("1.21.4"), 0, 5)
+        .await
+        .unwrap();
+    println!(
+        "search: {} total, first {:?}",
+        r.total_hits,
+        r.hits.first().map(|h| &h.title)
+    );
     assert!(r.hits.iter().any(|h| h.slug == "sodium"));
-    let plan = m.plan_install("iris", "fabric", "1.21.4", &Default::default()).await.unwrap();
+    let plan = m
+        .plan_install("iris", "fabric", "1.21.4", &Default::default())
+        .await
+        .unwrap();
     for p in &plan {
         println!("plan: {} dep={} {}", p.filename, p.is_dependency, p.url);
     }
@@ -95,7 +111,12 @@ async fn real_modrinth_search_and_dependencies() {
 #[tokio::test]
 #[ignore = "needs the network"]
 async fn real_server_ping() {
-    let st = koko_core::servers::ping("mc.hypixel.net", std::time::Duration::from_secs(10)).await.unwrap();
-    println!("hypixel: {:?} {} {}/{} {}ms", st.motd, st.version, st.online, st.max, st.ping_ms);
+    let st = koko_core::servers::ping("mc.hypixel.net", std::time::Duration::from_secs(10))
+        .await
+        .unwrap();
+    println!(
+        "hypixel: {:?} {} {}/{} {}ms",
+        st.motd, st.version, st.online, st.max, st.ping_ms
+    );
     assert!(st.max > 0);
 }

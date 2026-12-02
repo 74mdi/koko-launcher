@@ -44,7 +44,10 @@ fn put_varint(buf: &mut Vec<u8>, mut v: u32) {
 async fn read_varint<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<u32, PingError> {
     let mut v: u32 = 0;
     for i in 0..5 {
-        let b = r.read_u8().await.map_err(|e| PingError::Bad(e.to_string()))?;
+        let b = r
+            .read_u8()
+            .await
+            .map_err(|e| PingError::Bad(e.to_string()))?;
         v |= ((b & 0x7f) as u32) << (7 * i);
         if b & 0x80 == 0 {
             return Ok(v);
@@ -101,7 +104,11 @@ pub fn chat_text(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => strip_codes(s),
         serde_json::Value::Object(o) => {
-            let mut out = o.get("text").and_then(|t| t.as_str()).map(strip_codes).unwrap_or_default();
+            let mut out = o
+                .get("text")
+                .and_then(|t| t.as_str())
+                .map(strip_codes)
+                .unwrap_or_default();
             if let Some(serde_json::Value::Array(extra)) = o.get("extra") {
                 for e in extra {
                     out.push_str(&chat_text(e));
@@ -145,18 +152,24 @@ pub fn parse_status(json: &str, ping_ms: u64) -> Result<Status, PingError> {
 /// Split `host`, `host:port`. The port defaults to 25565.
 pub fn split_address(addr: &str) -> (String, u16) {
     match addr.rsplit_once(':') {
-        Some((h, p)) if p.parse::<u16>().is_ok() && !h.contains(':') => (h.to_string(), p.parse().unwrap_or(25565)),
+        Some((h, p)) if p.parse::<u16>().is_ok() && !h.contains(':') => {
+            (h.to_string(), p.parse().unwrap_or(25565))
+        }
         _ => (addr.to_string(), 25565),
     }
 }
 
 pub async fn ping(addr: &str, timeout: Duration) -> Result<Status, PingError> {
-    tokio::time::timeout(timeout, ping_inner(addr)).await.map_err(|_| PingError::Timeout)?
+    tokio::time::timeout(timeout, ping_inner(addr))
+        .await
+        .map_err(|_| PingError::Timeout)?
 }
 
 async fn ping_inner(addr: &str) -> Result<Status, PingError> {
     let (host, port) = split_address(addr);
-    let mut s = TcpStream::connect((host.as_str(), port)).await.map_err(|e| PingError::Connect(e.to_string()))?;
+    let mut s = TcpStream::connect((host.as_str(), port))
+        .await
+        .map_err(|e| PingError::Connect(e.to_string()))?;
     let mut hs = Vec::new();
     put_varint(&mut hs, 767);
     put_varint(&mut hs, host.len() as u32);
@@ -164,14 +177,20 @@ async fn ping_inner(addr: &str) -> Result<Status, PingError> {
     hs.extend_from_slice(&port.to_be_bytes());
     put_varint(&mut hs, 1);
     let started = Instant::now();
-    s.write_all(&packet(0, &hs)).await.map_err(|e| PingError::Bad(e.to_string()))?;
-    s.write_all(&packet(0, &[])).await.map_err(|e| PingError::Bad(e.to_string()))?;
+    s.write_all(&packet(0, &hs))
+        .await
+        .map_err(|e| PingError::Bad(e.to_string()))?;
+    s.write_all(&packet(0, &[]))
+        .await
+        .map_err(|e| PingError::Bad(e.to_string()))?;
     let len = read_varint(&mut s).await?;
     if len == 0 || len > 1 << 20 {
         return Err(PingError::Bad("bad packet size".into()));
     }
     let mut body = vec![0u8; len as usize];
-    s.read_exact(&mut body).await.map_err(|e| PingError::Bad(e.to_string()))?;
+    s.read_exact(&mut body)
+        .await
+        .map_err(|e| PingError::Bad(e.to_string()))?;
     let ms = started.elapsed().as_millis() as u64;
     let mut cur = std::io::Cursor::new(body);
     let id = read_varint(&mut cur).await?;
@@ -181,7 +200,9 @@ async fn ping_inner(addr: &str) -> Result<Status, PingError> {
     let n = read_varint(&mut cur).await? as usize;
     let pos = cur.position() as usize;
     let body = cur.into_inner();
-    let json = body.get(pos..pos + n).ok_or_else(|| PingError::Bad("short json".into()))?;
+    let json = body
+        .get(pos..pos + n)
+        .ok_or_else(|| PingError::Bad("short json".into()))?;
     parse_status(&String::from_utf8_lossy(json), ms)
 }
 
@@ -193,7 +214,10 @@ mod tests {
     #[test]
     fn parses_motd_forms_and_modded_flag() {
         let s = parse_status(r#"{"version":{"name":"1.21.4","protocol":769},"players":{"max":20,"online":3,"sample":[{"name":"a","id":"x"}]},"description":{"text":"Hello ","extra":[{"text":"§aworld"}]}}"#, 7).unwrap();
-        assert_eq!((s.motd.as_str(), s.online, s.max, s.modded), ("Hello world", 3, 20, false));
+        assert_eq!(
+            (s.motd.as_str(), s.online, s.max, s.modded),
+            ("Hello world", 3, 20, false)
+        );
         assert_eq!(s.sample, vec!["a"]);
         let m = parse_status(r#"{"version":{"name":"x","protocol":1},"players":{"max":1,"online":0},"description":"§6Plain","forgeData":{}}"#, 1).unwrap();
         assert!(m.modded);
@@ -202,8 +226,14 @@ mod tests {
 
     #[test]
     fn addresses() {
-        assert_eq!(split_address("mc.example.org"), ("mc.example.org".into(), 25565));
-        assert_eq!(split_address("mc.example.org:25570"), ("mc.example.org".into(), 25570));
+        assert_eq!(
+            split_address("mc.example.org"),
+            ("mc.example.org".into(), 25565)
+        );
+        assert_eq!(
+            split_address("mc.example.org:25570"),
+            ("mc.example.org".into(), 25570)
+        );
     }
 
     #[tokio::test]
@@ -223,12 +253,20 @@ mod tests {
             out.extend(body);
             s.write_all(&out).await.unwrap();
         });
-        let st = ping(&format!("127.0.0.1:{port}"), Duration::from_secs(5)).await.unwrap();
-        assert_eq!((st.motd.as_str(), st.version.as_str(), st.online), ("hi", "Test", 2));
+        let st = ping(&format!("127.0.0.1:{port}"), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(
+            (st.motd.as_str(), st.version.as_str(), st.online),
+            ("hi", "Test", 2)
+        );
     }
 
     #[tokio::test]
     async fn refused_connection_is_an_error() {
-        assert!(matches!(ping("127.0.0.1:1", Duration::from_secs(2)).await, Err(PingError::Connect(_))));
+        assert!(matches!(
+            ping("127.0.0.1:1", Duration::from_secs(2)).await,
+            Err(PingError::Connect(_))
+        ));
     }
 }

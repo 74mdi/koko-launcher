@@ -1,0 +1,147 @@
+//! Global settings, stored as `settings.toml`.
+
+use crate::CoreError;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    /// `dark`, `light` or `system`.
+    pub theme: String,
+    pub accent: String,
+    pub language: String,
+    pub ui_scale_percent: u32,
+    pub download_concurrency: usize,
+    /// Empty means no proxy. `http://host:port` or `socks5://host:port`.
+    pub proxy: String,
+    pub default_min_mem_mb: u32,
+    pub default_max_mem_mb: u32,
+    /// `vanilla`, `performance` or `modded`.
+    pub jvm_preset: String,
+    pub check_launcher_updates: bool,
+    pub fetch_version_manifest: bool,
+    pub fetch_mod_apis: bool,
+    /// Turns off every network request the launcher makes on its own.
+    pub offline_mode: bool,
+    /// Azure client id for the Microsoft login, see docs/microsoft-login.md.
+    pub ms_client_id: String,
+    pub curseforge_api_key: String,
+    pub reduce_motion: bool,
+    pub high_contrast: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            theme: "dark".into(),
+            accent: "blue".into(),
+            language: "en".into(),
+            ui_scale_percent: 100,
+            download_concurrency: 12,
+            proxy: String::new(),
+            default_min_mem_mb: 512,
+            default_max_mem_mb: 4096,
+            jvm_preset: "vanilla".into(),
+            check_launcher_updates: true,
+            fetch_version_manifest: true,
+            fetch_mod_apis: true,
+            offline_mode: false,
+            ms_client_id: String::new(),
+            curseforge_api_key: String::new(),
+            reduce_motion: false,
+            high_contrast: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(path: &Path) -> Result<Settings, CoreError> {
+        match std::fs::read_to_string(path) {
+            Ok(t) => toml::from_str(&t)
+                .map_err(|e| CoreError::Config(format!("{}: {e}", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), CoreError> {
+        if let Some(p) = path.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(
+            &tmp,
+            toml::to_string_pretty(self).map_err(|e| CoreError::Config(e.to_string()))?,
+        )?;
+        std::fs::rename(tmp, path)?;
+        Ok(())
+    }
+
+    /// The client id from the environment wins over the settings file.
+    pub fn client_id(&self) -> String {
+        std::env::var("KOKO_MS_CLIENT_ID")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| self.ms_client_id.clone())
+    }
+
+    /// Whether the launcher may contact the network by itself for this purpose.
+    pub fn allows_network(&self, purpose: NetPurpose) -> bool {
+        if self.offline_mode {
+            return false;
+        }
+        match purpose {
+            NetPurpose::UpdateCheck => self.check_launcher_updates,
+            NetPurpose::VersionManifest => self.fetch_version_manifest,
+            NetPurpose::ModApis => self.fetch_mod_apis,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetPurpose {
+    UpdateCheck,
+    VersionManifest,
+    ModApis,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_and_defaults_for_missing_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s/settings.toml");
+        assert_eq!(Settings::load(&p).unwrap(), Settings::default());
+        let s = Settings {
+            theme: "light".into(),
+            download_concurrency: 4,
+            ..Settings::default()
+        };
+        s.save(&p).unwrap();
+        assert_eq!(Settings::load(&p).unwrap(), s);
+    }
+
+    #[test]
+    fn partial_files_are_rejected_with_a_path_in_the_error() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.toml");
+        std::fs::write(&p, "theme = [").unwrap();
+        assert!(Settings::load(&p)
+            .unwrap_err()
+            .to_string()
+            .contains("settings.toml"));
+    }
+
+    #[test]
+    fn offline_master_switch_beats_the_individual_ones() {
+        let mut s = Settings::default();
+        assert!(s.allows_network(NetPurpose::ModApis));
+        s.fetch_mod_apis = false;
+        assert!(!s.allows_network(NetPurpose::ModApis));
+        s.fetch_mod_apis = true;
+        s.offline_mode = true;
+        assert!(!s.allows_network(NetPurpose::UpdateCheck));
+    }
+}
