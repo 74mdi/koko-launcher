@@ -1,0 +1,127 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - id: v
+        run: |
+          ref="${GITHUB_REF_NAME}"
+          case "$ref" in v*) echo "v=${ref#v}" >> "$GITHUB_OUTPUT" ;; *) echo "v=0.0.0-dev" >> "$GITHUB_OUTPUT" ;; esac
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p koko-client -p koko-cli
+      - name: Stage binaries
+        run: |
+          mkdir -p dist
+          cp target/release/koko-launcher target/release/koko dist/
+          tar -C dist -czf "dist/koko-launcher-${{ needs.version.outputs.v }}-linux-x86_64.tar.gz" koko-launcher koko
+          rm dist/koko-launcher dist/koko
+      - name: deb
+        run: |
+          sudo apt-get update && sudo apt-get install -y fakeroot rpm
+          packaging/linux/deb.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/koko-launcher_${{ needs.version.outputs.v }}_amd64.deb"
+      - name: rpm
+        run: |
+          v="${{ needs.version.outputs.v }}"
+          rpmbuild -bb --define "_topdir $PWD/rpmtop" --define "kokogui $PWD/target/release/koko-launcher" --define "kokocli $PWD/target/release/koko" --define "kokover ${v//-/.}" --define "kokodir $PWD/packaging/linux" packaging/linux/rpm/koko-launcher.spec
+          cp rpmtop/RPMS/x86_64/*.rpm dist/
+      - name: AppImage
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          PATH="$PWD:$PATH" packaging/linux/appimage.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/Koko_Launcher-${{ needs.version.outputs.v }}-x86_64.AppImage"
+      - name: Flatpak
+        run: |
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+          cp target/release/koko-launcher koko-launcher-prebuilt
+          cp target/release/koko koko-prebuilt
+          cp packaging/flatpak/dev.koko.KokoLauncher.yml ./flatpak.yml
+          sed -i 's#path: ../..#path: .#' flatpak.yml
+          flatpak-builder --user --force-clean --repo=repo build flatpak.yml
+          flatpak build-bundle repo "dist/koko-launcher-${{ needs.version.outputs.v }}.flatpak" dev.koko.KokoLauncher
+      - name: PKGBUILD
+        run: |
+          sed "s/^pkgver=.*/pkgver=$(echo '${{ needs.version.outputs.v }}' | tr - _)/" packaging/arch/PKGBUILD > dist/PKGBUILD
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist/* }
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p koko-client -p koko-cli
+      - name: Zip and installer
+        run: |
+          v="${{ needs.version.outputs.v }}"
+          mkdir -p dist stage
+          cp target/release/koko-launcher.exe target/release/koko.exe LICENSE NOTICE.md stage/
+          powershell -Command "Compress-Archive -Path stage/* -DestinationPath dist/koko-launcher-$v-windows-x86_64.zip"
+          choco install nsis -y --no-progress
+          cd packaging/windows
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION=$v -DGUI="..\\..\\target\\release\\koko-launcher.exe" -DCLI="..\\..\\target\\release\\koko.exe" koko-launcher.nsi
+          cp koko-launcher-$v-setup.exe ../../dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/* }
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p koko-client -p koko-cli
+      - name: App and dmg
+        run: |
+          mkdir -p dist
+          packaging/macos/bundle.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" dist
+          ditto -c -k --keepParent "dist/Koko Launcher.app" "dist/koko-launcher-${{ needs.version.outputs.v }}-macos-arm64-app.zip"
+          rm -rf "dist/Koko Launcher.app"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/* }
+
+  publish:
+    needs: [version, linux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Checksums
+        run: scripts/checksums.sh dist
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          pre=""
+          case "$tag" in *-*) pre="--prerelease" ;; esac
+          gh release create "$tag" dist/* --title "Koko Launcher $tag" --generate-notes $pre
