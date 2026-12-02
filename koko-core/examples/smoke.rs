@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)]
 //! Installs a version for real and starts it with a fake account, to prove the command line is right.
 //! `cargo run -p koko-core --example smoke -- <mc-version> [data-dir]`
 //! The fake token means the game cannot join servers, and with no display it stops at window creation.
