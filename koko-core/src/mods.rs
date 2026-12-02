@@ -1,0 +1,199 @@
+//! The mods folder: listing, enabling and disabling, metadata from the jars, duplicate detection.
+
+use crate::CoreError;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModMeta {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub authors: Vec<String>,
+    /// `fabric`, `quilt`, `forge`, `neoforge` or empty when no metadata was found.
+    pub loader: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalMod {
+    pub path: PathBuf,
+    pub file_name: String,
+    pub enabled: bool,
+    pub meta: ModMeta,
+}
+
+#[derive(Debug, Deserialize)]
+struct FabricJson {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    authors: Vec<serde_json::Value>,
+}
+
+fn author_names(v: &[serde_json::Value]) -> Vec<String> {
+    v.iter()
+        .filter_map(|a| match a {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Object(o) => o.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn read_entry(z: &mut zip::ZipArchive<fs::File>, name: &str) -> Option<String> {
+    let mut f = z.by_name(name).ok()?;
+    let mut s = String::new();
+    f.read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+/// The value of `key = "value"` inside a `[[mods]]` block, which is all we need from `mods.toml`.
+fn toml_mods_meta(text: &str, loader: &str) -> Option<ModMeta> {
+    let v: toml::Value = toml::from_str(text).ok()?;
+    let m = v.get("mods")?.as_array()?.first()?;
+    let s = |k: &str| m.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let authors = v.get("authors").and_then(|a| a.as_str()).or_else(|| m.get("authors").and_then(|a| a.as_str())).map(|a| vec![a.to_string()]).unwrap_or_default();
+    Some(ModMeta { id: s("modId"), name: s("displayName"), version: s("version"), description: s("description").trim().to_string(), authors, loader: loader.into() })
+}
+
+pub fn read_meta(jar: &Path) -> ModMeta {
+    let Ok(file) = fs::File::open(jar) else { return ModMeta::default() };
+    let Ok(mut z) = zip::ZipArchive::new(file) else { return ModMeta::default() };
+    for (entry, loader) in [("fabric.mod.json", "fabric"), ("quilt.mod.json", "quilt")] {
+        if let Some(text) = read_entry(&mut z, entry) {
+            if loader == "quilt" {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                    let ql = &v["quilt_loader"];
+                    let s = |p: &serde_json::Value| p.as_str().unwrap_or("").to_string();
+                    return ModMeta { id: s(&ql["id"]), name: s(&ql["metadata"]["name"]), version: s(&ql["version"]), description: s(&ql["metadata"]["description"]), authors: Vec::new(), loader: "quilt".into() };
+                }
+            } else if let Ok(f) = serde_json::from_str::<FabricJson>(&text) {
+                return ModMeta { name: if f.name.is_empty() { f.id.clone() } else { f.name }, id: f.id, version: f.version, description: f.description, authors: author_names(&f.authors), loader: "fabric".into() };
+            }
+        }
+    }
+    for (entry, loader) in [("META-INF/neoforge.mods.toml", "neoforge"), ("META-INF/mods.toml", "forge")] {
+        if let Some(text) = read_entry(&mut z, entry) {
+            if let Some(m) = toml_mods_meta(&text, loader) {
+                return m;
+            }
+        }
+    }
+    ModMeta::default()
+}
+
+/// Every `.jar` and `.jar.disabled` in the folder, sorted by file name.
+pub fn list(mods_dir: &Path) -> Vec<LocalMod> {
+    let Ok(rd) = fs::read_dir(mods_dir) else { return Vec::new() };
+    let mut out: Vec<LocalMod> = rd
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let path = e.path();
+            let file_name = e.file_name().to_string_lossy().to_string();
+            let lower = file_name.to_lowercase();
+            let enabled = lower.ends_with(".jar");
+            if !enabled && !lower.ends_with(".jar.disabled") {
+                return None;
+            }
+            let meta = read_meta(&path);
+            Some(LocalMod { path, file_name, enabled, meta })
+        })
+        .collect();
+    out.sort_by(|a, b| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()));
+    out
+}
+
+/// Enable or disable a mod by renaming it, the same way Prism does: `x.jar` and `x.jar.disabled`.
+pub fn set_enabled(m: &LocalMod, enabled: bool) -> Result<PathBuf, CoreError> {
+    let name = &m.file_name;
+    let new_name = if enabled {
+        name.strip_suffix(".disabled").unwrap_or(name).to_string()
+    } else if name.to_lowercase().ends_with(".disabled") {
+        name.clone()
+    } else {
+        format!("{name}.disabled")
+    };
+    let to = m.path.with_file_name(new_name);
+    if to != m.path {
+        fs::rename(&m.path, &to)?;
+    }
+    Ok(to)
+}
+
+/// Mod ids that appear in more than one enabled jar.
+pub fn duplicates(mods: &[LocalMod]) -> BTreeMap<String, Vec<String>> {
+    let mut by_id: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for m in mods.iter().filter(|m| m.enabled && !m.meta.id.is_empty()) {
+        by_id.entry(m.meta.id.clone()).or_default().push(m.file_name.clone());
+    }
+    by_id.retain(|_, v| v.len() > 1);
+    by_id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn jar(path: &Path, entries: &[(&str, &str)]) {
+        let mut z = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        for (n, d) in entries {
+            z.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(d.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    #[test]
+    fn reads_fabric_quilt_forge_and_neoforge() {
+        let d = tempfile::tempdir().unwrap();
+        jar(&d.path().join("f.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"sodium","name":"Sodium","version":"0.6","description":"fast","authors":["jellysquid3",{"name":"IMS"}]}"#)]);
+        let m = read_meta(&d.path().join("f.jar"));
+        assert_eq!((m.id.as_str(), m.name.as_str(), m.loader.as_str()), ("sodium", "Sodium", "fabric"));
+        assert_eq!(m.authors, vec!["jellysquid3", "IMS"]);
+
+        jar(&d.path().join("q.jar"), &[("quilt.mod.json", r#"{"quilt_loader":{"id":"qmod","version":"1","metadata":{"name":"Q","description":"d"}}}"#)]);
+        assert_eq!(read_meta(&d.path().join("q.jar")).id, "qmod");
+
+        let toml = "modLoader=\"javafml\"\nauthors=\"Someone\"\n[[mods]]\nmodId=\"jei\"\ndisplayName=\"JEI\"\nversion=\"19.0\"\ndescription='''\nitems\n'''\n";
+        jar(&d.path().join("j.jar"), &[("META-INF/mods.toml", toml)]);
+        let m = read_meta(&d.path().join("j.jar"));
+        assert_eq!((m.id.as_str(), m.loader.as_str(), m.description.as_str()), ("jei", "forge", "items"));
+        jar(&d.path().join("n.jar"), &[("META-INF/neoforge.mods.toml", toml)]);
+        assert_eq!(read_meta(&d.path().join("n.jar")).loader, "neoforge");
+
+        fs::write(d.path().join("junk.jar"), b"not a zip").unwrap();
+        assert_eq!(read_meta(&d.path().join("junk.jar")), ModMeta::default());
+    }
+
+    #[test]
+    fn list_toggle_and_duplicates() {
+        let d = tempfile::tempdir().unwrap();
+        let fj = r#"{"id":"dup","version":"1"}"#;
+        jar(&d.path().join("a-1.jar"), &[("fabric.mod.json", fj)]);
+        jar(&d.path().join("a-2.jar"), &[("fabric.mod.json", fj)]);
+        jar(&d.path().join("off.jar.disabled"), &[("fabric.mod.json", r#"{"id":"dup"}"#)]);
+        fs::write(d.path().join("readme.txt"), b"x").unwrap();
+        let l = list(d.path());
+        assert_eq!(l.len(), 3);
+        assert!(!l.iter().find(|m| m.file_name == "off.jar.disabled").unwrap().enabled);
+        assert_eq!(duplicates(&l)["dup"], vec!["a-1.jar", "a-2.jar"]);
+
+        let a1 = l.iter().find(|m| m.file_name == "a-1.jar").unwrap();
+        let p = set_enabled(a1, false).unwrap();
+        assert!(p.ends_with("a-1.jar.disabled") && p.exists());
+        let l2 = list(d.path());
+        assert!(duplicates(&l2).is_empty());
+        let back = l2.iter().find(|m| m.file_name == "a-1.jar.disabled").unwrap();
+        assert!(set_enabled(back, true).unwrap().ends_with("a-1.jar"));
+    }
+}

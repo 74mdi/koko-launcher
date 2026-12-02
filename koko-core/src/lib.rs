@@ -6,6 +6,9 @@ pub mod install;
 pub mod instance;
 pub mod java;
 pub mod launcher;
+pub mod modrinth;
+pub mod mods;
+pub mod util;
 pub mod layout;
 
 pub use instance::{Instance, InstanceConfig, Loader, LoaderKind};

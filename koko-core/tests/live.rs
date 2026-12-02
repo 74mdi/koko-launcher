@@ -73,3 +73,21 @@ async fn real_versions_parse_and_resolve() {
         .unwrap();
     println!("quilt loaders for 1.21.4: {}", quilt.len());
 }
+
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn real_modrinth_search_and_dependencies() {
+    use koko_core::modrinth::Modrinth;
+    let m = Modrinth::new(Downloader::new(4, "koko-launcher-test (https://github.com/74mdi/koko-launcher)").unwrap());
+    let r = m.search("sodium", "mod", Some("fabric"), Some("1.21.4"), 0, 5).await.unwrap();
+    println!("search: {} total, first {:?}", r.total_hits, r.hits.first().map(|h| &h.title));
+    assert!(r.hits.iter().any(|h| h.slug == "sodium"));
+    let plan = m.plan_install("iris", "fabric", "1.21.4", &Default::default()).await.unwrap();
+    for p in &plan {
+        println!("plan: {} dep={} {}", p.filename, p.is_dependency, p.url);
+    }
+    assert!(plan.iter().any(|p| p.is_dependency), "iris requires sodium");
+    let sha1s: Vec<String> = plan.iter().map(|p| p.sha1.clone()).collect();
+    let up = m.updates(&sha1s, "fabric", "1.21.4").await.unwrap();
+    println!("updates for freshly planned files: {}", up.len());
+}
