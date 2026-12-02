@@ -4,6 +4,7 @@ mod icons;
 mod style;
 
 #[allow(dead_code)]
+#[rustfmt::skip]
 #[path = "../../design/generated/tokens_iced.rs"]
 pub mod design;
 
