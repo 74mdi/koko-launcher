@@ -1,0 +1,329 @@
+//! Instances: a folder with `instance.cfg`, a `minecraft/` game directory and `.koko/` metadata.
+
+use crate::CoreError;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const CONFIG_FILE: &str = "instance.cfg";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LoaderKind {
+    #[default]
+    Vanilla,
+    Fabric,
+    Quilt,
+    Forge,
+    Neoforge,
+}
+
+impl LoaderKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            LoaderKind::Vanilla => "Vanilla",
+            LoaderKind::Fabric => "Fabric",
+            LoaderKind::Quilt => "Quilt",
+            LoaderKind::Forge => "Forge",
+            LoaderKind::Neoforge => "NeoForge",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Loader {
+    #[serde(default)]
+    pub kind: LoaderKind,
+    /// Empty for vanilla.
+    #[serde(default)]
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceConfig {
+    pub name: String,
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: Loader,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub notes: String,
+    /// Path to a Java executable. Empty means pick one automatically.
+    #[serde(default)]
+    pub java_path: String,
+    #[serde(default)]
+    pub min_mem_mb: Option<u32>,
+    #[serde(default)]
+    pub max_mem_mb: Option<u32>,
+    #[serde(default)]
+    pub jvm_args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub pre_launch: String,
+    #[serde(default)]
+    pub post_exit: String,
+    /// A command that wraps the Java command, e.g. `gamemoderun`.
+    #[serde(default)]
+    pub wrapper: String,
+    /// Seconds since the Unix epoch.
+    #[serde(default)]
+    pub created: u64,
+    #[serde(default)]
+    pub last_played: u64,
+    #[serde(default)]
+    pub play_time_secs: u64,
+}
+
+impl InstanceConfig {
+    pub fn new(name: &str, mc_version: &str, loader: Loader) -> InstanceConfig {
+        InstanceConfig {
+            name: name.to_string(),
+            mc_version: mc_version.to_string(),
+            loader,
+            group: String::new(),
+            icon: String::new(),
+            notes: String::new(),
+            java_path: String::new(),
+            min_mem_mb: None,
+            max_mem_mb: None,
+            jvm_args: Vec::new(),
+            env: BTreeMap::new(),
+            width: None,
+            height: None,
+            pre_launch: String::new(),
+            post_exit: String::new(),
+            wrapper: String::new(),
+            created: now(),
+            last_played: 0,
+            play_time_secs: 0,
+        }
+    }
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+#[derive(Debug, Clone)]
+pub struct Instance {
+    pub id: String,
+    pub dir: PathBuf,
+    pub config: InstanceConfig,
+}
+
+/// A folder name from a display name: lowercase letters and digits joined by dashes.
+pub fn slug(name: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for c in name.chars() {
+        if c.is_alphanumeric() && c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+            dash = false;
+        } else if !dash && !out.is_empty() {
+            out.push('-');
+            dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        out.push_str("instance");
+    }
+    out
+}
+
+impl Instance {
+    pub fn game_dir(&self) -> PathBuf {
+        self.dir.join("minecraft")
+    }
+    pub fn meta_dir(&self) -> PathBuf {
+        self.dir.join(".koko")
+    }
+    pub fn mods_dir(&self) -> PathBuf {
+        self.game_dir().join("mods")
+    }
+
+    pub fn create(instances_root: &Path, config: InstanceConfig) -> Result<Instance, CoreError> {
+        if config.name.trim().is_empty() {
+            return Err(CoreError::Invalid("an instance needs a name".into()));
+        }
+        fs::create_dir_all(instances_root)?;
+        let base = slug(&config.name);
+        let mut id = base.clone();
+        let mut n = 2;
+        while instances_root.join(&id).exists() {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        let dir = instances_root.join(&id);
+        fs::create_dir_all(dir.join("minecraft"))?;
+        fs::create_dir_all(dir.join(".koko"))?;
+        let inst = Instance { id, dir, config };
+        inst.save()?;
+        Ok(inst)
+    }
+
+    pub fn load(dir: &Path) -> Result<Instance, CoreError> {
+        let text = fs::read_to_string(dir.join(CONFIG_FILE))?;
+        let config: InstanceConfig = toml::from_str(&text).map_err(|e| CoreError::Config(format!("{}: {e}", dir.display())))?;
+        let id = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        Ok(Instance { id, dir: dir.to_path_buf(), config })
+    }
+
+    pub fn save(&self) -> Result<(), CoreError> {
+        let text = toml::to_string_pretty(&self.config).map_err(|e| CoreError::Config(e.to_string()))?;
+        // Write then rename so a crash never leaves half a config.
+        let tmp = self.dir.join(format!("{CONFIG_FILE}.tmp"));
+        fs::write(&tmp, text)?;
+        fs::rename(&tmp, self.dir.join(CONFIG_FILE))?;
+        Ok(())
+    }
+
+    /// Every instance under `instances_root`. Folders with a broken config are returned as errors, not hidden.
+    pub fn list(instances_root: &Path) -> Vec<Result<Instance, CoreError>> {
+        let Ok(rd) = fs::read_dir(instances_root) else { return Vec::new() };
+        let mut dirs: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.join(CONFIG_FILE).is_file()).collect();
+        dirs.sort();
+        dirs.iter().map(|d| Instance::load(d)).collect()
+    }
+
+    pub fn duplicate(&self, instances_root: &Path, new_name: &str) -> Result<Instance, CoreError> {
+        let mut cfg = self.config.clone();
+        cfg.name = new_name.to_string();
+        cfg.created = now();
+        cfg.last_played = 0;
+        cfg.play_time_secs = 0;
+        let copy = Instance::create(instances_root, cfg)?;
+        copy_dir(&self.game_dir(), &copy.game_dir())?;
+        Ok(copy)
+    }
+
+    pub fn rename(&mut self, name: &str) -> Result<(), CoreError> {
+        if name.trim().is_empty() {
+            return Err(CoreError::Invalid("an instance needs a name".into()));
+        }
+        self.config.name = name.to_string();
+        self.save()
+    }
+
+    pub fn delete(self) -> Result<(), CoreError> {
+        fs::remove_dir_all(&self.dir)?;
+        Ok(())
+    }
+
+    pub fn record_played(&mut self, started: u64, ended: u64) -> Result<(), CoreError> {
+        self.config.last_played = started;
+        self.config.play_time_secs += ended.saturating_sub(started);
+        self.save()
+    }
+}
+
+pub fn copy_dir(from: &Path, to: &Path) -> Result<(), CoreError> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            fs::copy(entry.path(), target)?;
+        }
+        // Symlinks are skipped on purpose, a copy should not reach outside the instance.
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(name: &str) -> InstanceConfig {
+        InstanceConfig::new(name, "1.21.4", Loader { kind: LoaderKind::Fabric, version: "0.16.9".into() })
+    }
+
+    #[test]
+    fn slugs() {
+        assert_eq!(slug("My Cool Pack!"), "my-cool-pack");
+        assert_eq!(slug("  "), "instance");
+        assert_eq!(slug("نمط"), "instance");
+        assert_eq!(slug("1.21.4 -- Fabric"), "1-21-4-fabric");
+    }
+
+    #[test]
+    fn create_save_load_roundtrip() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = cfg("Survival");
+        c.jvm_args = vec!["-XX:+UseZGC".into()];
+        c.env.insert("MESA_GLTHREAD".into(), "true".into());
+        c.max_mem_mb = Some(4096);
+        let i = Instance::create(d.path(), c.clone()).unwrap();
+        assert!(i.game_dir().is_dir() && i.meta_dir().is_dir());
+        let back = Instance::load(&i.dir).unwrap();
+        assert_eq!(back.config, c);
+        assert_eq!(back.id, "survival");
+    }
+
+    #[test]
+    fn duplicate_names_get_a_suffix() {
+        let d = tempfile::tempdir().unwrap();
+        let a = Instance::create(d.path(), cfg("Pack")).unwrap();
+        let b = Instance::create(d.path(), cfg("Pack")).unwrap();
+        assert_eq!((a.id.as_str(), b.id.as_str()), ("pack", "pack-2"));
+    }
+
+    #[test]
+    fn duplicate_copies_the_game_dir_and_resets_stats() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = Instance::create(d.path(), cfg("Pack")).unwrap();
+        fs::create_dir_all(a.mods_dir()).unwrap();
+        fs::write(a.mods_dir().join("m.jar"), b"x").unwrap();
+        a.record_played(100, 160).unwrap();
+        let b = a.duplicate(d.path(), "Pack copy").unwrap();
+        assert_eq!(fs::read(b.mods_dir().join("m.jar")).unwrap(), b"x");
+        assert_eq!(b.config.play_time_secs, 0);
+        assert_eq!(a.config.play_time_secs, 60);
+    }
+
+    #[test]
+    fn list_reports_broken_configs_instead_of_hiding_them() {
+        let d = tempfile::tempdir().unwrap();
+        Instance::create(d.path(), cfg("Good")).unwrap();
+        fs::create_dir_all(d.path().join("bad")).unwrap();
+        fs::write(d.path().join("bad").join(CONFIG_FILE), "name = [").unwrap();
+        let l = Instance::list(d.path());
+        assert_eq!(l.len(), 2);
+        assert_eq!(l.iter().filter(|r| r.is_err()).count(), 1);
+    }
+
+    #[test]
+    fn rename_and_delete() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = Instance::create(d.path(), cfg("Pack")).unwrap();
+        assert!(a.rename(" ").is_err());
+        a.rename("Renamed").unwrap();
+        assert_eq!(Instance::load(&a.dir).unwrap().config.name, "Renamed");
+        let dir = a.dir.clone();
+        a.delete().unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn old_config_with_missing_fields_still_loads() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("old")).unwrap();
+        fs::write(d.path().join("old").join(CONFIG_FILE), "name = \"Old\"\nmc_version = \"1.12.2\"\n").unwrap();
+        let i = Instance::load(&d.path().join("old")).unwrap();
+        assert_eq!(i.config.loader.kind, LoaderKind::Vanilla);
+    }
+}

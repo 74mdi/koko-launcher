@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["koko-meta", "koko-download", "koko-launch"]
+members = ["koko-meta", "koko-download", "koko-launch", "koko-core"]
 
 [workspace.package]
 version = "0.0.1"

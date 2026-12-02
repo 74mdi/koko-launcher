@@ -1,0 +1,26 @@
+[package]
+name = "koko-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Launcher domain logic: instances, installs, Java, accounts, mods."
+
+[dependencies]
+koko-meta = { path = "../koko-meta" }
+koko-download = { path = "../koko-download" }
+koko-launch = { path = "../koko-launch" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync", "process"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
