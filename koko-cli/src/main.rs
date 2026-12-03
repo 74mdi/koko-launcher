@@ -98,6 +98,16 @@ enum ModsCmd {
         instance: String,
         project: String,
     },
+    /// Show which Modrinth mods have newer versions. Add --apply to update (a snapshot is taken first).
+    Update {
+        instance: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Put the mods folder back to the newest snapshot.
+    Undo {
+        instance: String,
+    },
     /// Search CurseForge (needs an API key, see `koko --help`).
     CfSearch {
         query: String,
@@ -359,6 +369,36 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
         return Err("mod APIs are switched off in settings".into());
     }
     match cmd {
+        ModsCmd::Update { instance, apply } => {
+            let inst = find(layout, &instance)?;
+            let dl = downloader(settings)?;
+            let mr = koko_core::modrinth::Modrinth::new(dl.clone());
+            let ups = koko_core::modupdate::plan(&inst, &mr).await?;
+            if ups.is_empty() {
+                println!("everything is up to date");
+            }
+            for u in &ups {
+                println!("{}  ->  {} ({})", u.old_name, u.new.filename, u.new_version);
+            }
+            if apply && !ups.is_empty() {
+                let snap = koko_core::modupdate::apply(&inst, &dl, &ups).await?;
+                println!(
+                    "updated {}. Undo with: koko mods undo {instance} (snapshot {})",
+                    ups.len(),
+                    snap.display()
+                );
+            } else if !ups.is_empty() {
+                println!("dry run, nothing changed. Run again with --apply.");
+            }
+        }
+        ModsCmd::Undo { instance } => {
+            let inst = find(layout, &instance)?;
+            let Some(snap) = koko_core::modupdate::latest_snapshot(&inst) else {
+                return Err("no snapshot to restore".into());
+            };
+            let n = koko_core::modupdate::restore(&inst, &snap)?;
+            println!("restored {n} files from {}", snap.display());
+        }
         ModsCmd::CfSearch { query, mc, loader } => {
             let cf = koko_core::curseforge::CurseForge::new(
                 downloader(settings)?,

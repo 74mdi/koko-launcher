@@ -77,7 +77,7 @@ pub fn list_screenshots(inst: &Instance) -> Vec<Screenshot> {
     out
 }
 
-fn add_dir(
+pub(crate) fn add_dir(
     zip: &mut zip::ZipWriter<fs::File>,
     root: &Path,
     dir: &Path,

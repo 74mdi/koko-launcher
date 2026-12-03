@@ -13,6 +13,7 @@ pub mod launcher;
 pub mod layout;
 pub mod modrinth;
 pub mod mods;
+pub mod modupdate;
 pub mod mrpack;
 pub mod prism;
 pub mod servers;

@@ -81,3 +81,7 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Audit: docs/audit-2026-12-03.md (living document).
 - `koko doctor`: data folder, instances, Java, network. Tested: 2 unit tests and a real run. The same checks run from Settings in the window (real Xvfb screenshot checked). Settings also has a CurseForge key field (masked). Not done: disk space, corrupt-file scan, GPU driver check, one-click fixes.
 - Security: pack unpacking capped, SECURITY.md added, `cargo audit` in CI (no vulnerabilities, 8 warnings recorded in the audit).
+
+## Safe mod updates
+
+- `koko mods update <instance>` (dry run), `--apply` (snapshots the mods folder first), `koko mods undo <instance>`. Modrinth only. Tested: unit test for snapshot/restore, and a real run against live Modrinth (Sodium 0.5.9 to 0.5.13 on Fabric 1.20.1, apply, undo). Not done: window UI for it, CurseForge updates, dependency-aware updates.
