@@ -299,3 +299,4 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Unit tested: round trip, tamper detection, missing key message, file modes. Not tested: a real Secret Service/Keychain/Credential Manager.
 - Honest limit: the fallback only protects a copied data folder. Another process running as the same user can read both files.
 - Still to do: mocked device-code and refresh tests (no Azure client ID yet).
+- Mocked refresh tests added (3). Real Microsoft still untested (no Azure client ID). Next: item 3, package smoke tests in CI.
