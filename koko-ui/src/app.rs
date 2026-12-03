@@ -227,6 +227,7 @@ fn load_instances(layout: &Layout) -> Vec<Instance> {
 impl App {
     fn boot() -> (App, Task<Msg>) {
         let layout = Layout::new(koko_platform::data_dir());
+        koko_download::set_activity_log(layout.root().join("activity.log"));
         let mut settings = Settings::load(&layout.settings_file()).unwrap_or_default();
         if std::env::var_os("KOKO_DECK").is_some() {
             settings.deck_mode = true;

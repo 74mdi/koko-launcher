@@ -12,6 +12,76 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
+/// Optional activity log: every URL the engine requests, so users can see
+/// exactly what the launcher talks to. Off until `set_activity_log` is called.
+static ACTIVITY: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+/// Turn the activity log on, writing to `path` (rotated to `.1` at 1 MiB).
+pub fn set_activity_log(path: PathBuf) {
+    if let Ok(mut g) = ACTIVITY.write() {
+        *g = Some(path);
+    }
+}
+
+fn record_activity(url: &str) {
+    let Ok(g) = ACTIVITY.read() else { return };
+    let Some(p) = g.clone() else { return };
+    drop(g);
+    if let Ok(m) = std::fs::metadata(&p) {
+        if m.len() > (1 << 20) {
+            let _ = std::fs::rename(&p, p.with_extension("1.log"));
+        }
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let ts = utc_stamp(ts);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "{ts} GET {url}");
+    }
+}
+
+/// Unix seconds as `YYYY-MM-DDTHH:MM:SSZ`, no chrono needed.
+fn utc_stamp(secs: u64) -> String {
+    let days = secs / 86_400;
+    let rem = secs % 86_400;
+    // Civil date from day count (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        y,
+        m,
+        d,
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+#[cfg(test)]
+mod activity_tests {
+    #[test]
+    fn stamp_known_times() {
+        assert_eq!(super::utc_stamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(super::utc_stamp(1_796_300_000), "2026-12-03T12:13:20Z");
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
     #[error("cancelled")]
@@ -216,6 +286,7 @@ impl Downloader {
 
     /// Fetch a small text or JSON document into memory.
     pub async fn get_text(&self, url: &str) -> Result<String, DownloadError> {
+        record_activity(url);
         let r = self
             .client
             .get(url)
@@ -362,6 +433,7 @@ impl Downloader {
             .await
             .map(|m| m.len())
             .unwrap_or(0);
+        record_activity(url);
         let mut req = self.client.get(url);
         if have > 0 {
             req = req.header("Range", format!("bytes={have}-"));

@@ -173,3 +173,6 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 
 - Release notes: scripts/release-notes.sh groups conventional commits (added/fixed/faster/also) with hashes, appends the checksum verify one-liner and the attribution line; release.yml now uses --notes-file and fetches full tag history. Sample output for v0.1.1..v0.1.2 verified locally.
 - Instance lockfile: `koko lock <instance>` pins mc version, loader, and every mod (file, sha1, size, id, version) to koko.lock.json; `koko lock --verify` reports drift (removed/changed/toggled/added). Unit tested; verified live (clean match, then planted jar detected). Restoring from the lock via Modrinth hash lookup is documented as a next step.
+
+- docs/performance.md: budgets plus REAL numbers measured on this machine (debug build): CLI ~1-5 ms start, 6.0 MB peak RSS; UI idle ~51 MB RSS; window visible ~12 ms. All well inside budget; game-start and Windows/macOS numbers listed as not measured.
+- Activity log: every URL the downloader requests is appended to activity.log in the data dir (UTC timestamp, rotated at 1 MiB), from both the CLI and the app; `koko activity` prints the tail. Verified live: `koko update`'s GitHub call shows up. This is the "prove the launcher is not phoning home" item.

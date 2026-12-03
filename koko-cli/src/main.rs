@@ -85,6 +85,11 @@ enum Cmd {
         #[arg(long)]
         apply: bool,
     },
+    /// Show every URL the launcher has contacted, newest last.
+    Activity {
+        #[arg(long, default_value = "20")]
+        lines: usize,
+    },
     /// Handle a koko:// link, as registered with the desktop.
     Uri { url: String },
     /// Import a Prism or MultiMC instance folder, a .mrpack, or a CurseForge pack zip.
@@ -231,9 +236,29 @@ async fn main() {
 
 async fn run(cli: Cli) -> R<()> {
     let layout = Layout::new(cli.data_dir.clone().unwrap_or_else(koko_platform::data_dir));
+    koko_download::set_activity_log(layout.root().join("activity.log"));
     let settings = Settings::load(&layout.settings_file())?;
     match cli.cmd {
         Cmd::Credits => println!("{CREDITS}"),
+        Cmd::Activity { lines } => {
+            let path = layout.root().join("activity.log");
+            match std::fs::read_to_string(&path) {
+                Ok(t) => {
+                    let all: Vec<&str> = t.lines().collect();
+                    let start = all.len().saturating_sub(lines);
+                    for l in &all[start..] {
+                        println!("{l}");
+                    }
+                    if all.is_empty() {
+                        println!("no network activity recorded yet");
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!("no network activity recorded yet")
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
         Cmd::Clean { apply } => {
             let list = koko_core::clean::candidates(&layout);
             if list.is_empty() {
