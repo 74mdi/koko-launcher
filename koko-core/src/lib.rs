@@ -18,6 +18,7 @@ pub mod doctor;
 pub mod export;
 pub mod forge;
 pub mod ftb;
+pub mod geyser;
 pub mod install;
 pub mod instance;
 pub mod java;

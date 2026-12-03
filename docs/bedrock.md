@@ -69,3 +69,11 @@ Game options (`koko bedrock-options INSTANCE --set KEY=VALUE`, `--known` lists k
 `koko bedrock-official [--json]` lists official Bedrock installs it finds on Windows (Microsoft Store and GDK folders) with the `com.mojang`, worlds, resource pack and behavior pack folders. `koko bedrock-official --launch` starts the official game through its `minecraft:` link. Koko does not run the game on Windows or macOS and downloads nothing. There is no official Bedrock Edition for macOS, so nothing is detected there.
 
 Tested: unit test of folder detection with fixture folders, and the Linux refusal path. Not tested: a real Windows machine with the game installed, the `minecraft:` launch, GDK folder layout on current builds (taken from public documentation of the folder names, not verified). The GUI does not show this yet, and Koko's world and pack tools are not pointed at these folders yet.
+
+## Bedrock players on a Java server: Geyser template
+
+`koko local-server geyser <name>` adds Geyser and Floodgate to a server made with `koko local-server setup` (Paper). It downloads the latest Geyser-Spigot.jar and floodgate-spigot.jar from download.geysermc.org into `plugins/`, each checked against the sha256 the API publishes, then prints the setup notes: Bedrock players connect on UDP 19132 (Java players keep TCP 25565), Floodgate lets Bedrock players join without a Java account, and online-mode should stay on.
+
+Tested for real on Linux x64: both jars downloaded from the live API (Geyser 2.12.1 build 1317, Floodgate 2.2.5 build 141 at the time) and the downloaded bytes match the published sha256. Unit tested: API JSON parsing, platform pick, error on a missing platform. Not tested: starting the server with the plugins loaded, or a Bedrock client actually joining (no Bedrock game available to the build machine). Paper only by design: Floodgate has no Fabric build. Vanilla servers have no plugin folder, so the command needs a Paper server.
+
+A Bedrock-dedicated server (Mojang BDS, PocketMine-MP, Nukkit) is NOT done. BDS's download page could not be read from the build machine (JavaScript-rendered, no stable link). PocketMine-MP is verified to publish a phar on GitHub releases, but it needs a PHP runtime Koko does not ship. Nukkit has no stable artifact URL (CI answered 502, GitHub releases carry no jars). Koko downloads nothing from unverified sources.

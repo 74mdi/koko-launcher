@@ -55,6 +55,8 @@ enum LocalServerCmd {
         #[arg(long, default_value_t = 2048)]
         memory: u32,
     },
+    /// Add Geyser and Floodgate to a Paper server so Bedrock players can join it.
+    Geyser { name: String },
     /// List set-up local servers.
     List,
 }
@@ -3407,6 +3409,29 @@ async fn local_server(layout: &Layout, settings: &Settings, cmd: LocalServerCmd)
             if !accept_eula {
                 println!("Before it can start, read https://aka.ms/MinecraftEULA and re-run setup with --accept-eula if you agree.");
             }
+        }
+        LocalServerCmd::Geyser { name } => {
+            let dir = dir_of(&name)?;
+            if !dir.join("server.jar").is_file() {
+                return Err(format!("no server {name}: set up a Paper server first").into());
+            }
+            let d = downloader(settings)?;
+            let plugins = dir.join("plugins");
+            std::fs::create_dir_all(&plugins)?;
+            for (project, platform, file) in [
+                ("geyser", "spigot", "Geyser-Spigot.jar"),
+                ("floodgate", "spigot", "floodgate-spigot.jar"),
+            ] {
+                let jar = koko_core::geyser::resolve(&d, koko_core::geyser::API, project, platform)
+                    .await?;
+                let mut job = koko_download::Job::new(&jar.url, plugins.join(file));
+                if let Some(h) = &jar.sha256 {
+                    job.hash = Some(koko_download::Hash::Sha256(h.clone()));
+                }
+                d.run(vec![job], None).await?;
+                println!("installed {file}");
+            }
+            println!("{}", koko_core::geyser::NOTES);
         }
         LocalServerCmd::Run { name, memory } => {
             let dir = dir_of(&name)?;

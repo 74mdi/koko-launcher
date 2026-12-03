@@ -472,3 +472,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - GUI: JVM preset buttons and optimized-mods button in the Java options tab (docs/optimize.md).
 - Launcher-wide 2 (part): settings search in Ctrl+K; docs/keyboard.md lists what is not done (screen reader, Tab order audit).
 - Bedrock 13: koko bedrock-official (detect + launch official install, Windows). Unit tested only; GUI and worlds-tool linking not done.
+
+## Phase 3 Bedrock 12 (part): Geyser+Floodgate template
+- `koko local-server geyser <name>` installs Geyser-Spigot.jar and floodgate-spigot.jar into a Paper server's `plugins/`, sha256-verified against download.geysermc.org, then prints setup notes (UDP 19132, Floodgate prefix, online-mode stays on). TESTED FOR REAL: live downloads, bytes match published sha256 (Geyser 2.12.1 b1317, Floodgate 2.2.5 b141). Unit tested: JSON parsing and platform pick. Not tested: plugins loaded by a running server, or a real Bedrock join. Paper only (Floodgate has no Fabric build).
+- BDS / PocketMine / Nukkit NOT done: BDS page is not machine-readable from the build machine; PocketMine needs a PHP runtime Koko does not ship (phar URL verified); Nukkit has no stable artifact (CI 502, no release jars). See docs/bedrock.md.
