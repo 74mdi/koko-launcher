@@ -820,11 +820,11 @@ impl App {
                     Ok(names) => self.note = Some(format!("installed {}", names.join(", "))),
                     Err(e) => self.note = Some(e),
                 }
-                self.sync_selection();
                 if self.browse_kind == BrowseKind::Modpacks {
                     self.instances = load_instances(&self.layout);
                     self.refresh_inst_icons();
                 }
+                self.sync_selection();
             }
             Msg::MaxMem(s) => self.max_mem = s,
             Msg::JvmArgs(s) => self.jvm_args = s,
