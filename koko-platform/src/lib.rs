@@ -7,12 +7,34 @@ use std::path::{Path, PathBuf};
 
 const SERVICE: &str = "koko-launcher";
 
-/// `KOKO_DATA_DIR` if set, else the OS data directory (`~/.local/share/koko-launcher` and the like).
+/// Portable mode: a file named `koko-portable` next to the executable makes the program keep
+/// everything in `koko-data` beside it, so the folder can sit on a USB stick. Returns that
+/// folder for an executable path, or None when the marker is absent.
+pub fn portable_dir_for(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    dir.join("koko-portable")
+        .exists()
+        .then(|| dir.join("koko-data"))
+}
+
+fn portable_dir() -> Option<PathBuf> {
+    portable_dir_for(&std::env::current_exe().ok()?)
+}
+
+/// True when the portable marker is next to the running program.
+pub fn is_portable() -> bool {
+    std::env::var("KOKO_DATA_DIR").map_or(true, |d| d.trim().is_empty()) && portable_dir().is_some()
+}
+
+/// `KOKO_DATA_DIR` if set, else the portable folder, else the OS data directory (`~/.local/share/koko-launcher` and the like).
 pub fn data_dir() -> PathBuf {
     if let Ok(d) = std::env::var("KOKO_DATA_DIR") {
         if !d.trim().is_empty() {
             return PathBuf::from(d);
         }
+    }
+    if let Some(d) = portable_dir() {
+        return d;
     }
     ProjectDirs::from("is-a.dev", "7amdi", "koko-launcher")
         .map(|p| p.data_dir().to_path_buf())
@@ -40,6 +62,9 @@ fn off_runtime<T: Send>(f: impl FnOnce() -> T + Send) -> Option<T> {
 
 impl SecretStore for Keychain {
     fn get(&self, key: &str) -> Result<Option<String>, CoreError> {
+        if is_portable() {
+            return file_store().get(key);
+        }
         let from_keyring = off_runtime(|| {
             keyring::Entry::new(SERVICE, key)
                 .map_err(err)
@@ -57,6 +82,9 @@ impl SecretStore for Keychain {
         }
     }
     fn set(&self, key: &str, value: &str) -> Result<(), CoreError> {
+        if is_portable() {
+            return file_store().set(key, value);
+        }
         let stored = off_runtime(|| {
             keyring::Entry::new(SERVICE, key)
                 .map_err(err)
@@ -73,6 +101,9 @@ impl SecretStore for Keychain {
         }
     }
     fn delete(&self, key: &str) -> Result<(), CoreError> {
+        if is_portable() {
+            return file_store().delete(key);
+        }
         let kc = match off_runtime(|| {
             keyring::Entry::new(SERVICE, key)
                 .map_err(err)
@@ -234,6 +265,15 @@ impl SecretStore for FileStore {
 mod file_store_tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn portable_marker_moves_the_data_folder_beside_the_program() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("koko");
+        assert_eq!(portable_dir_for(&exe), None);
+        std::fs::write(d.path().join("koko-portable"), "").unwrap();
+        assert_eq!(portable_dir_for(&exe), Some(d.path().join("koko-data")));
+    }
 
     #[test]
     fn file_store_round_trips_and_hides_the_secret() {

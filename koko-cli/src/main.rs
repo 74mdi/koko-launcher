@@ -1,6 +1,6 @@
 //! `koko`: Koko Launcher without a window.
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use koko_core::accounts::{AccountRecord, Accounts, SecretStore};
 use koko_core::auth::Auth;
 use koko_core::install::Installer;
@@ -290,6 +290,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: LocalServerCmd,
     },
+    /// Print a shell completion script: bash, zsh, fish, elvish or powershell.
+    Completions { shell: clap_complete::Shell },
     /// Check a server.
     Ping { address: String },
     /// List the worlds in an instance.
@@ -606,7 +608,16 @@ async fn run(cli: Cli) -> R<()> {
                 }
             }
         }
+        Cmd::Completions { shell } => {
+            clap_complete::generate(shell, &mut Cli::command(), "koko", &mut std::io::stdout());
+        }
         Cmd::Doctor => {
+            if koko_platform::is_portable() {
+                println!(
+                    "info  portable       data lives in {}",
+                    layout.root().display()
+                );
+            }
             use koko_core::doctor::Level;
             let checks = koko_core::doctor::run_all(&layout, &downloader(&settings)?).await;
             let mut failed = false;

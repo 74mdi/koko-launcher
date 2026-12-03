@@ -377,3 +377,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Phase 2: automatic backups, NBT fuzz
 - `koko backup-auto <inst> --every-hours 6 --keep 5`: backs up each world that changed and has no newer backup than the interval, then prunes. Run it from cron or a systemd user timer. Unit tested. There is no built-in daemon and no GUI toggle yet.
 - New fuzz target `nbt_parse` (9 total): 475k runs in 16 s, no crash, and parse->write->parse is stable.
+
+## Phase 2: UX, completions and portable mode
+- `koko completions bash|zsh|fish|elvish|powershell` (clap_complete, reason in Cargo.toml). Run for real: bash, zsh and fish scripts generated. Not tested: sourcing them in each shell.
+- Portable mode: a file named `koko-portable` next to the program keeps all data in `koko-data` beside it, and secrets go to the encrypted file store, never the OS keychain (the keychain is machine-bound). `KOKO_DATA_DIR` still wins. Unit tested, and run for real on Linux (copied binary, doctor reports the portable folder). Windows/macOS portable runs are untested. Tokens in that file are tied to the machine id, so on a new PC you sign in again; offline profiles carry over.
+- Not done: expanded doctor, notifications, tray, Ctrl+K palette, keyboard navigation.
