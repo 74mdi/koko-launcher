@@ -117,3 +117,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - The options tab now has a java pick list: "automatic" plus every detected install (version, path, system/managed), loaded once when the tab first opens. Saving writes java_path to instance.cfg.
 - Tested in the UI under Xvfb: detected 11.0.30 /usr/bin/java (system), selected it, saved, confirmed `java_path = "/usr/bin/java"` in instance.cfg. Real screenshots captured.
 - Status: tested.
+
+## 2026-12-03 ~02:07 UTC - servers tab (tested live)
+- New "servers" tab: type an address, ping it, see MOTD, version + protocol, players online/max, ping ms, modded flag and a player sample when the server sends one.
+- Tested in the UI under Xvfb against play.hypixel.net: MOTD, protocol 767, 20172/200000 online, 156 ms. Real screenshots captured.
+- Status: tested.

@@ -50,6 +50,7 @@ enum Tab {
     Mods,
     Worlds,
     Logs,
+    Servers,
     Options,
 }
 
@@ -114,6 +115,9 @@ enum Msg {
     BackupWorld(String),
     LogsRefresh,
     LogSelect(usize),
+    ServerAddr(String),
+    ServerPing,
+    ServerPingDone(Result<koko_core::servers::Status, String>),
     CheckUpdates,
     UpdatesFound(Result<Vec<koko_core::modupdate::Update>, String>),
     ApplyUpdates,
@@ -169,6 +173,9 @@ struct App {
     logs: Vec<koko_core::logs::LogFile>,
     log_sel: Option<usize>,
     log_text: String,
+    server_addr: String,
+    server_status: Option<Result<koko_core::servers::Status, String>>,
+    pinging: bool,
     busy: bool,
     // options
     max_mem: String,
@@ -242,6 +249,9 @@ impl App {
             logs: Vec::new(),
             log_sel: None,
             log_text: String::new(),
+            server_addr: String::new(),
+            server_status: None,
+            pinging: false,
             busy: false,
             jvm_args: String::new(),
             note: None,
@@ -387,6 +397,26 @@ impl App {
                         Msg::JavasFound,
                     );
                 }
+            }
+            Msg::ServerAddr(s) => self.server_addr = s,
+            Msg::ServerPing => {
+                let addr = self.server_addr.trim().to_string();
+                if !addr.is_empty() {
+                    self.pinging = true;
+                    self.server_status = None;
+                    return Task::perform(
+                        async move {
+                            koko_core::servers::ping(&addr, std::time::Duration::from_secs(8))
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Msg::ServerPingDone,
+                    );
+                }
+            }
+            Msg::ServerPingDone(r) => {
+                self.pinging = false;
+                self.server_status = Some(r);
             }
             Msg::LogsRefresh => self.reload_logs(),
             Msg::LogSelect(i) => {
@@ -1003,6 +1033,7 @@ impl App {
             self.tab_btn(p, "mods", Tab::Mods),
             self.tab_btn(p, "worlds", Tab::Worlds),
             self.tab_btn(p, "logs", Tab::Logs),
+            self.tab_btn(p, "servers", Tab::Servers),
             self.tab_btn(p, "options", Tab::Options),
         ]
         .spacing(design::SPACE_1);
@@ -1011,6 +1042,7 @@ impl App {
             Tab::Mods => self.mods_view(p, inst),
             Tab::Worlds => self.worlds_view(p),
             Tab::Logs => self.logs_view(p),
+            Tab::Servers => self.servers_view(p),
             Tab::Options => self.options_view(p),
         };
         column![
@@ -1102,6 +1134,54 @@ impl App {
                 .style(move |_| panel(p)),
         )
         .into()
+    }
+
+    fn servers_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let ping = if self.pinging || self.server_addr.trim().is_empty() {
+            None
+        } else {
+            Some(Msg::ServerPing)
+        };
+        let mut c = column![
+            label(p, "server address"),
+            row![
+                field(p, "play.example.com", &self.server_addr, Msg::ServerAddr),
+                btn(
+                    p,
+                    if self.pinging { "pinging..." } else { "ping" },
+                    Kind::Primary,
+                    ping
+                ),
+            ]
+            .spacing(design::SPACE_2),
+        ]
+        .spacing(design::SPACE_3)
+        .max_width(560);
+        match &self.server_status {
+            None => {}
+            Some(Ok(s)) => {
+                c = c.push(text(s.motd.as_str()).size(design::TEXT_BASE).color(p.ink));
+                c = c.push(label(
+                    p,
+                    format!(
+                        "{} (protocol {}) · {}/{} online · {} ms{}",
+                        s.version,
+                        s.protocol,
+                        s.online,
+                        s.max,
+                        s.ping_ms,
+                        if s.modded { " · modded" } else { "" }
+                    ),
+                ));
+                if !s.sample.is_empty() {
+                    c = c.push(label(p, format!("playing: {}", s.sample.join(", "))));
+                }
+            }
+            Some(Err(e)) => {
+                c = c.push(text(e.as_str()).size(design::TEXT_BASE).color(p.ink));
+            }
+        }
+        c.into()
     }
 
     fn logs_view(&self, p: &'static Palette) -> Element<'_, Msg> {
