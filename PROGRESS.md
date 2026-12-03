@@ -301,3 +301,10 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Still to do: mocked device-code and refresh tests (no Azure client ID yet).
 - Mocked refresh tests added (3). Real Microsoft still untested (no Azure client ID). Next: item 3, package smoke tests in CI.
 - Item 3: release.yml now installs/extracts and runs rpm, AppImage, Flatpak, NSIS (silent install+uninstall), zip, dmg. NOT yet exercised: first real run is the next release tag; may need fixes.
+
+## Download engine (Phase 1 item 4)
+- Already there and unit tested against a local server: parallel jobs, resume from .part, sha1/256/512 verify, retry with backoff, mirror fallback (a 404 skips to the next mirror), cancel.
+- New: shared content-addressed store (`cache/store/<kind>/<hh>/<hash>`). A verified file is hard-linked in (copied when linking fails). Store entries are re-hashed before use, so a damaged one is dropped and re-downloaded. A manifest hash that is not plain hex is ignored.
+- Unit tested: second instance makes zero requests and shares an inode, damaged entry is not used, hostile hash cannot escape the store.
+- Not tested: against real Mojang/Modrinth servers at scale, Windows hard links (falls back to copy), per-chunk parallel ranges for one big file (not built).
+- Flaky: koko-launch `streams_both_outputs_and_the_exit_code` failed again once in a full workspace run; not reproduced in 100+ isolated loops. Root cause still unknown.

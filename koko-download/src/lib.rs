@@ -235,6 +235,7 @@ impl Verified {
 
 #[derive(Clone)]
 pub struct Downloader {
+    store: Option<PathBuf>,
     verified: Option<Arc<Verified>>,
     client: reqwest::Client,
     concurrency: usize,
@@ -251,6 +252,7 @@ impl Downloader {
             .build()
             .map_err(|e| DownloadError::Client(e.to_string()))?;
         Ok(Downloader {
+            store: None,
             verified: None,
             client,
             concurrency: concurrency.clamp(1, 64),
@@ -262,6 +264,13 @@ impl Downloader {
     /// Skip re-hashing files that were verified before and have not changed size or mtime.
     pub fn with_verified_cache(mut self, file: &Path) -> Downloader {
         self.verified = Some(Arc::new(Verified::load(file)));
+        self
+    }
+
+    /// Share verified files between instances: a file with a known hash is kept once in
+    /// `dir` and hard-linked into place (copied when linking is not possible).
+    pub fn with_shared_store(mut self, dir: &Path) -> Downloader {
+        self.store = Some(dir.to_path_buf());
         self
     }
 
@@ -376,6 +385,10 @@ impl Downloader {
             bytes.fetch_add(job.size.unwrap_or(0), Ordering::Relaxed);
             return Ok(());
         }
+        if self.take_from_store(job).await {
+            bytes.fetch_add(job.size.unwrap_or(0), Ordering::Relaxed);
+            return Ok(());
+        }
         let part = part_path(&job.dest);
         let mut last = String::from("no url");
         for url in &job.urls {
@@ -396,6 +409,7 @@ impl Downloader {
                             || (job.hash.is_none() && job.size.is_none())
                         {
                             tokio::fs::rename(&part, &job.dest).await?;
+                            self.put_in_store(job).await;
                             if let (Some(v), Some(h)) = (&self.verified, &job.hash) {
                                 v.remember(&job.dest, h.expected());
                             }
@@ -420,6 +434,69 @@ impl Downloader {
             path: job.dest.display().to_string(),
             reason: last,
         })
+    }
+
+    fn store_path(&self, job: &Job) -> Option<PathBuf> {
+        let dir = self.store.as_ref()?;
+        let h = job.hash.as_ref()?;
+        let (kind, hex) = match h {
+            Hash::Sha1(x) => ("sha1", x),
+            Hash::Sha256(x) => ("sha256", x),
+            Hash::Sha512(x) => ("sha512", x),
+        };
+        let hex = hex.to_ascii_lowercase();
+        // The hash comes from a manifest. Never let it climb out of the store.
+        if hex.len() < 8 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some(dir.join(kind).join(&hex[..2]).join(hex))
+    }
+
+    /// Link a verified copy from the shared store. False means download it.
+    async fn take_from_store(&self, job: &Job) -> bool {
+        let Some(src) = self.store_path(job) else {
+            return false;
+        };
+        // Hash again: a damaged store entry must never reach an instance.
+        if !matches!(
+            verify_file(&src, job.hash.as_ref(), job.size).await,
+            Ok(true)
+        ) {
+            let _ = tokio::fs::remove_file(&src).await;
+            return false;
+        }
+        let _ = tokio::fs::remove_file(&job.dest).await;
+        if tokio::fs::hard_link(&src, &job.dest).await.is_err()
+            && tokio::fs::copy(&src, &job.dest).await.is_err()
+        {
+            return false;
+        }
+        if let (Some(v), Some(h)) = (&self.verified, &job.hash) {
+            v.remember(&job.dest, h.expected());
+        }
+        true
+    }
+
+    /// Keep a freshly verified file in the shared store. Failure here is harmless.
+    async fn put_in_store(&self, job: &Job) {
+        let Some(dst) = self.store_path(job) else {
+            return;
+        };
+        if dst.exists() {
+            return;
+        }
+        if let Some(parent) = dst.parent() {
+            if tokio::fs::create_dir_all(parent).await.is_err() {
+                return;
+            }
+        }
+        let tmp = dst.with_extension("tmp");
+        if tokio::fs::hard_link(&job.dest, &tmp).await.is_err()
+            && tokio::fs::copy(&job.dest, &tmp).await.is_err()
+        {
+            return;
+        }
+        let _ = tokio::fs::rename(&tmp, &dst).await;
     }
 
     async fn attempt(

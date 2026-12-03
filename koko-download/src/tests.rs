@@ -212,3 +212,69 @@ async fn verified_cache_survives_restart_and_notices_changed_files() {
     assert_eq!(log.lock().unwrap().len(), 2);
     assert_eq!(std::fs::read(&dest).unwrap(), b);
 }
+
+#[tokio::test]
+async fn shared_store_links_a_second_instance_without_downloading() {
+    let b = vec![9u8; 5000];
+    let (base, log) = serve(vec![("/lib", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let d = Downloader::new(1, "koko-test")
+        .unwrap()
+        .with_shared_store(&store);
+    let job =
+        |name: &str| Job::new(format!("{base}/lib"), dir.path().join(name)).sha1(sha1_hex(&b));
+    d.run(vec![job("a/lib.jar")], None).await.unwrap();
+    d.run(vec![job("b/lib.jar")], None).await.unwrap();
+    assert_eq!(std::fs::read(dir.path().join("b/lib.jar")).unwrap(), b);
+    assert_eq!(
+        log.lock().unwrap().len(),
+        1,
+        "second copy must not hit the network"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let ino = |p: &str| std::fs::metadata(dir.path().join(p)).unwrap().ino();
+        assert_eq!(
+            ino("a/lib.jar"),
+            ino("b/lib.jar"),
+            "hard-linked, one copy on disk"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_damaged_store_entry_is_not_used() {
+    let b = vec![7u8; 3000];
+    let (base, log) = serve(vec![("/lib", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let d = Downloader::new(1, "koko-test")
+        .unwrap()
+        .with_shared_store(&store);
+    let h = sha1_hex(&b);
+    let job = |name: &str| Job::new(format!("{base}/lib"), dir.path().join(name)).sha1(h.clone());
+    d.run(vec![job("a.jar")], None).await.unwrap();
+    // Break the store copy in place, as a stray write through a link would.
+    let entry = store.join("sha1").join(&h[..2]).join(&h);
+    std::fs::remove_file(dir.path().join("a.jar")).unwrap();
+    std::fs::write(&entry, b"garbage").unwrap();
+    d.run(vec![job("b.jar")], None).await.unwrap();
+    assert_eq!(std::fs::read(dir.path().join("b.jar")).unwrap(), b);
+    assert_eq!(log.lock().unwrap().len(), 2, "re-downloaded");
+}
+
+#[tokio::test]
+async fn a_hostile_hash_cannot_escape_the_store() {
+    let b = b"x".to_vec();
+    let (base, _log) = serve(vec![("/f", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test")
+        .unwrap()
+        .with_shared_store(&dir.path().join("store"));
+    // Wrong hash with path tricks: the download fails on checksum, nothing is written outside.
+    let job = Job::new(format!("{base}/f"), dir.path().join("o.bin")).sha1("../../evil");
+    assert!(d.run(vec![job], None).await.is_err());
+    assert!(!dir.path().join("evil").exists());
+}
