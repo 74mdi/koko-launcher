@@ -182,3 +182,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Instance templates: `koko create NAME --from <instance>` clones an instance's setup (loader, Java, memory, JVM args, hooks) without worlds or mods; --mc/--loader/--loader-version override the template. Verified live. --mc is now optional only with --from.
 
 - docs/improvement-report.md: the final report. Everything labeled tested / unit tested / compile only / not done; deferrals with reasons (components editing, WASM plugins, mod config editor, VM matrix, signing); owner-decision overrides recorded (no offline accounts, English only); blockers and next steps.
+
+## 2026-12-03 v0.1.3
+
+- Tagged and released v0.1.3 (12 feature commits since v0.1.2). Verified: tarball+AppImage checksums OK, koko --version = 0.1.3, doctor passes, package-test.sh v0.1.3 green, AppImage boots to full UI under Xvfb.
+- First use of generated release notes exposed a real bug: the publish job's checkout was shallow (--depth=1, no tags), so the notes were empty. Fixed by adding fetch-depth: 0 to the publish job checkout, and patched the v0.1.3 release body with the correctly generated notes (verified on the release page).
