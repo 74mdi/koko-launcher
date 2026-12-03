@@ -2315,12 +2315,11 @@ impl App {
                         })
                         .size(design::TEXT_SM)
                         .color(p.ink3),
-                        btn(
-                            p,
-                            "use",
-                            Kind::Quiet,
-                            (!active).then(|| Msg::UseAccount(r.uuid.clone())),
-                        ),
+                        if active {
+                            btn(p, "use", Kind::Quiet, None)
+                        } else {
+                            btn(p, "use", Kind::Quiet, Some(Msg::UseAccount(r.uuid.clone())))
+                        },
                     ]
                     .spacing(design::SPACE_2)
                     .align_y(iced::Center),

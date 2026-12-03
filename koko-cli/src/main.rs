@@ -58,6 +58,11 @@ enum Cmd {
     },
     /// Sign in with a Microsoft account.
     Login,
+    /// Add an offline account for developer testing (needs a Microsoft sign-in first).
+    Offline {
+        /// Player name (3-16 letters, digits or _).
+        name: String,
+    },
     /// List signed-in accounts.
     Accounts,
     /// Install what is missing and start an instance.
@@ -469,13 +474,24 @@ async fn run(cli: Cli) -> R<()> {
             accounts.save(&layout.accounts_file())?;
             println!("signed in as {}", session.name);
         }
+        Cmd::Offline { name } => {
+            let mut a = Accounts::load(&layout.accounts_file())?;
+            let rec = a.add_offline(&name)?;
+            a.save(&layout.accounts_file())?;
+            println!("added offline testing account {} ({})", rec.name, rec.uuid);
+            println!("note: no Xbox Live; online-mode servers will refuse it");
+        }
         Cmd::Accounts => {
             let a = Accounts::load(&layout.accounts_file())?;
             for r in &a.accounts {
                 println!(
-                    "{} {}{}",
+                    "{} {} ({}){}",
                     r.uuid,
                     r.name,
+                    match r.kind {
+                        koko_core::accounts::AccountKind::Microsoft => "microsoft",
+                        koko_core::accounts::AccountKind::Offline => "offline",
+                    },
                     if r.uuid == a.active { "  (active)" } else { "" }
                 );
             }
