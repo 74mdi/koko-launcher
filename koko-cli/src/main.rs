@@ -641,6 +641,14 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Windows: find the official Minecraft Bedrock install and its worlds and packs folders, or start it.
+    BedrockOfficial {
+        /// Start the official game.
+        #[arg(long)]
+        launch: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Export an instance as a .mrpack.
     Export { name: String, out: PathBuf },
     /// Zip logs, crash reports and the config into a shareable bundle, with secrets and your home path removed.
@@ -1918,6 +1926,26 @@ async fn run(cli: Cli) -> R<()> {
                     println!("no Prism or MultiMC instances found");
                 } else if !import_all {
                     println!("import them with: koko setup --import-all");
+                }
+            }
+        }
+        Cmd::BedrockOfficial { launch, json } => {
+            if launch {
+                koko_core::bedrock_official::launch()?;
+                println!("started the official game");
+                return Ok(());
+            }
+            let found = koko_core::bedrock_official::detect();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&found)?);
+            } else if found.is_empty() {
+                println!("no official Bedrock install found. This works on Windows only; Koko does not run the game on Windows or macOS, it only links to the official install");
+            } else {
+                for o in found {
+                    println!("{}: {}", o.kind, o.mojang.display());
+                    println!("  worlds {}", o.worlds.display());
+                    println!("  resource packs {}", o.resource_packs.display());
+                    println!("  behavior packs {}", o.behavior_packs.display());
                 }
             }
         }

@@ -63,3 +63,9 @@ Client flags and environment (real, from `mcpelauncher-client --help`):
 | `--env K=V`, `--wrapper`, gamemode/mangohud/prime tools, force X11 | as for Java |
 
 Game options (`koko bedrock-options INSTANCE --set KEY=VALUE`, `--known` lists keys): fullscreen, vsync, FPS cap, render distance, FOV, gamma, UI scale offset, MSAA, volumes and more. The client has no flag for fullscreen, UI scale or FPS cap, so Koko writes these keys into the game's `options.txt` just before start. Keys come from the Minecraft wiki. The game may clamp or rewrite them. Not verified against a running game.
+
+## Windows and macOS: the official game
+
+`koko bedrock-official [--json]` lists official Bedrock installs it finds on Windows (Microsoft Store and GDK folders) with the `com.mojang`, worlds, resource pack and behavior pack folders. `koko bedrock-official --launch` starts the official game through its `minecraft:` link. Koko does not run the game on Windows or macOS and downloads nothing. There is no official Bedrock Edition for macOS, so nothing is detected there.
+
+Tested: unit test of folder detection with fixture folders, and the Linux refusal path. Not tested: a real Windows machine with the game installed, the `minecraft:` launch, GDK folder layout on current builds (taken from public documentation of the folder names, not verified). The GUI does not show this yet, and Koko's world and pack tools are not pointed at these folders yet.

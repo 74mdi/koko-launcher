@@ -471,3 +471,4 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - See docs/tasks.md. Engine pause gate tested; GUI run for real. Not done: multi-task list, other operations, CLI twin.
 - GUI: JVM preset buttons and optimized-mods button in the Java options tab (docs/optimize.md).
 - Launcher-wide 2 (part): settings search in Ctrl+K; docs/keyboard.md lists what is not done (screen reader, Tab order audit).
+- Bedrock 13: koko bedrock-official (detect + launch official install, Windows). Unit tested only; GUI and worlds-tool linking not done.
