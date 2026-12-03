@@ -160,3 +160,5 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Mod loadouts: `koko mods loadouts <instance> save|apply|list|delete`, stored per instance in loadouts.json, enable/disable via Prism-style `.disabled` renames. Unit tested roundtrip; verified on demo instance.
 
 - In-app self-update: `koko update --apply` downloads the newest Linux tarball, verifies it against the release SHA256SUMS, and atomically replaces the running koko binary (and koko-launcher next to it). Tested end to end for real: a debug binary pretending to be 0.0.1 (KOKO_UPDATE_CURRENT test hook) downloaded v0.1.2, checksum-verified, replaced itself, and now reports `koko 0.1.2` as the release build. Windows/macOS get the release URL instead.
+
+- Components view: `koko components <instance>` shows what an instance is made of (Minecraft, loader, Java, memory, JVM args, hooks). Read-only for now; changing the Minecraft or loader version means a reinstall, which is a bigger piece.

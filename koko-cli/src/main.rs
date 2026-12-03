@@ -93,6 +93,8 @@ enum Cmd {
     Export { name: String, out: PathBuf },
     /// Zip logs, crash reports and the config into a shareable bundle, with secrets and your home path removed.
     CrashReport { instance: String, out: PathBuf },
+    /// Show what an instance is made of: Minecraft, loader, Java, memory and hooks.
+    Components { instance: String },
 }
 
 #[derive(Subcommand)]
@@ -453,6 +455,42 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &name)?;
             koko_core::mrpack::export(&inst, &out, "1.0.0")?;
             println!("wrote {}", out.display());
+        }
+        Cmd::Components { instance } => {
+            let inst = find(&layout, &instance)?;
+            let c = &inst.config;
+            let row = |k: &str, v: String| println!("{k:<14} {v}");
+            row("minecraft", c.mc_version.clone());
+            row(
+                "loader",
+                format!("{} {}", c.loader.kind.label(), c.loader.version),
+            );
+            row(
+                "java",
+                if c.java_path.is_empty() {
+                    "picked automatically".to_string()
+                } else {
+                    c.java_path.clone()
+                },
+            );
+            row(
+                "memory mb",
+                format!(
+                    "{} .. {}",
+                    c.min_mem_mb.map(|m| m.to_string()).unwrap_or_else(|| "default".into()),
+                    c.max_mem_mb.map(|m| m.to_string()).unwrap_or_else(|| "default".into())
+                ),
+            );
+            row("jvm args", c.jvm_args.len().to_string());
+            if !c.pre_launch.is_empty() {
+                row("pre-launch", c.pre_launch.clone());
+            }
+            if !c.wrapper.is_empty() {
+                row("wrapper", c.wrapper.clone());
+            }
+            if !c.post_exit.is_empty() {
+                row("post-exit", c.post_exit.clone());
+            }
         }
         Cmd::CrashReport { instance, out } => {
             let inst = find(&layout, &instance)?;
