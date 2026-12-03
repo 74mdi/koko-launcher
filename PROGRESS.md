@@ -509,3 +509,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Version-matched installs (live verified)
 - Audited every install path for the user's rule "only install mods matching my version": browse search is faceted by the instance's MC version + loader, `mods add` resolves through plan_install with both filters, update checks pin loader+game_versions, required libraries inherit the same filters. No path grabs a cross-version file.
 - Live-tested: `koko mods add demo connector` (Forge-only) fails honestly with "no fabric build of connector for Minecraft 1.21.4"; `koko mods add demo sodium-extra` installed the exact mc1.21.4 file and skipped the already-present sodium. Modpack installs get an explicit pack-version picker with the details-view work (pending).
+
+## modpack details + version picker (gate-clean)
+- Clicking a modpack's "details" now opens a details view everywhere (previously never opened from the new-instance modpack path): back button, pack header, live version list from Modrinth (up to 40, each with game versions + loaders + per-version install), body text below.
+- install_pack(hit, Option<version_id>): picking a version installs that exact pack version; the plain install button still takes the latest. modrinth::version_by_id is now pub.
+- GUI-verified in Xvfb (g16-detail.png, real Modrinth data for Fabulously Optimized).

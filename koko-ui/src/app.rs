@@ -204,6 +204,8 @@ enum Msg {
     BrowseKind(BrowseKind),
     ShowDetails(Hit),
     DetailsBody(Result<String, String>),
+    DetailsVersions(Result<Vec<koko_core::modrinth::Version>, String>),
+    InstallPackVersion(Hit, String),
     CloseDetails,
     IconInput(String),
     SetIcon,
@@ -282,6 +284,8 @@ enum NewMode {
 struct ModDetail {
     hit: Hit,
     body: Option<String>,
+    /// Pack versions (modpacks only), newest first, for the version picker.
+    versions: Option<Vec<koko_core::modrinth::Version>>,
 }
 
 struct App {
@@ -1274,19 +1278,48 @@ impl App {
                 self.detail = Some(ModDetail {
                     body: None,
                     hit: hit.clone(),
+                    versions: None,
                 });
                 let s = self.settings.clone();
-                return Task::perform(
+                let pid_body = hit.project_id.clone();
+                let body_task = Task::perform(
                     async move {
                         let dl = service::downloader(&s)?;
                         Modrinth::new(dl)
-                            .project(&hit.project_id)
+                            .project(&pid_body)
                             .await
                             .map(|p| p.body)
                             .map_err(|e| e.to_string())
                     },
                     Msg::DetailsBody,
                 );
+                if self.browse_kind != BrowseKind::Modpacks {
+                    return body_task;
+                }
+                let s2 = self.settings.clone();
+                let pid = hit.project_id.clone();
+                let versions_task = Task::perform(
+                    async move {
+                        let dl = service::downloader(&s2).map_err(|e| e.to_string())?;
+                        Modrinth::new(dl)
+                            .versions(&pid, None, None)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Msg::DetailsVersions,
+                );
+                return Task::batch([body_task, versions_task]);
+            }
+            Msg::DetailsVersions(r) => {
+                if let Some(d) = &mut self.detail {
+                    match r {
+                        Ok(v) => d.versions = Some(v),
+                        Err(e) => self.note = Some(e),
+                    }
+                }
+            }
+            Msg::InstallPackVersion(hit, version_id) => {
+                return self.install_pack(hit, Some(version_id));
             }
             Msg::DetailsBody(r) => {
                 if let Some(d) = &mut self.detail {
@@ -1740,68 +1773,79 @@ impl App {
         )
     }
 
+    /// Download and import a Modrinth modpack as a new instance, through the
+    /// task bar. `version_id` picks an exact pack version (the details view's
+    /// version picker); `None` takes the newest release.
+    fn install_pack(&mut self, hit: Hit, version_id: Option<String>) -> Task<Msg> {
+        let s = self.settings.clone();
+        let root = self.layout.instances();
+        self.busy = true;
+        let gate = Arc::new(koko_download::PauseGate::default());
+        let token = koko_download::CancellationToken::new();
+        self.task = Some(TaskCtl {
+            title: format!("installing {}", hit.title),
+            gate: gate.clone(),
+            token: token.clone(),
+            failed: None,
+        });
+        self.progress = Some((0, 1));
+        let stream = iced::stream::channel(
+            256,
+            async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+                use iced::futures::SinkExt;
+                let tx = std::sync::Mutex::new(out.clone());
+                let cb: koko_download::OnProgress =
+                    std::sync::Arc::new(move |p: koko_download::Progress| {
+                        if let Ok(mut t) = tx.lock() {
+                            let _ = t.try_send(Msg::Progress(p.files_done, p.files_total));
+                        }
+                    });
+                let r: Result<Vec<String>, String> = async {
+                    let dl = service::downloader(&s)?.with_gate(gate).with_cancel(token);
+                    let api = Modrinth::new(dl.clone());
+                    let version = match &version_id {
+                        // the version picked in the details view
+                        Some(id) => api.version_by_id(id).await.map_err(|e| e.to_string())?,
+                        None => api
+                            .versions(&hit.project_id, None, None)
+                            .await
+                            .map_err(|e| e.to_string())?
+                            .into_iter()
+                            .find(|v| v.version_type == "release")
+                            .ok_or_else(|| "the pack has no release".to_string())?,
+                    };
+                    let file = version
+                        .files
+                        .iter()
+                        .find(|f| f.primary)
+                        .or_else(|| version.files.first())
+                        .cloned()
+                        .ok_or_else(|| "the pack has no files".to_string())?;
+                    let tmp = std::env::temp_dir().join(format!("koko-pack-{}.mrpack", hit.slug));
+                    dl.run(
+                        vec![koko_download::Job::new(&file.url, &tmp)],
+                        Some(cb.clone()),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    let inst = koko_core::mrpack::import(&tmp, &root, &dl, Some(cb))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let _ = std::fs::remove_file(&tmp);
+                    Ok(vec![format!("{} (new instance)", inst.config.name)])
+                }
+                .await;
+                let _ = out.send(Msg::Installed(r)).await;
+            },
+        );
+        Task::run(stream, |m| m)
+    }
+
     fn install_hit(&mut self, hit: Hit) -> Task<Msg> {
         let kind = self.browse_kind;
         let s = self.settings.clone();
         match kind {
-            BrowseKind::Modpacks => {
-                let root = self.layout.instances();
-                self.busy = true;
-                let gate = Arc::new(koko_download::PauseGate::default());
-                let token = koko_download::CancellationToken::new();
-                self.task = Some(TaskCtl {
-                    title: format!("installing {}", hit.title),
-                    gate: gate.clone(),
-                    token: token.clone(),
-                    failed: None,
-                });
-                self.progress = Some((0, 1));
-                let stream = iced::stream::channel(
-                    256,
-                    async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
-                        use iced::futures::SinkExt;
-                        let tx = std::sync::Mutex::new(out.clone());
-                        let cb: koko_download::OnProgress =
-                            std::sync::Arc::new(move |p: koko_download::Progress| {
-                                if let Ok(mut t) = tx.lock() {
-                                    let _ = t.try_send(Msg::Progress(p.files_done, p.files_total));
-                                }
-                            });
-                        let r: Result<Vec<String>, String> = async {
-                            let dl = service::downloader(&s)?.with_gate(gate).with_cancel(token);
-                            let api = Modrinth::new(dl.clone());
-                            let vers = api
-                                .versions(&hit.project_id, None, None)
-                                .await
-                                .map_err(|e| e.to_string())?;
-                            let file = vers
-                                .into_iter()
-                                .find(|v| v.version_type == "release")
-                                .and_then(|v| {
-                                    let mut files = v.files.into_iter();
-                                    files.find(|f| f.primary).or_else(|| files.next())
-                                })
-                                .ok_or_else(|| "the pack has no files".to_string())?;
-                            let tmp =
-                                std::env::temp_dir().join(format!("koko-pack-{}.mrpack", hit.slug));
-                            dl.run(
-                                vec![koko_download::Job::new(&file.url, &tmp)],
-                                Some(cb.clone()),
-                            )
-                            .await
-                            .map_err(|e| e.to_string())?;
-                            let inst = koko_core::mrpack::import(&tmp, &root, &dl, Some(cb))
-                                .await
-                                .map_err(|e| e.to_string())?;
-                            let _ = std::fs::remove_file(&tmp);
-                            Ok(vec![format!("{} (new instance)", inst.config.name)])
-                        }
-                        .await;
-                        let _ = out.send(Msg::Installed(r)).await;
-                    },
-                );
-                Task::run(stream, |m| m)
-            }
+            BrowseKind::Modpacks => self.install_pack(hit, None),
             BrowseKind::Shaders => {
                 let Some(i) = self.current().cloned() else {
                     return Task::none();
@@ -2294,11 +2338,17 @@ impl App {
 
     fn view(&self) -> Element<'_, Msg> {
         let p = palette(self.theme);
-        let body: Element<Msg> = match self.page {
-            Page::Setup => self.setup_view(p),
-            Page::Instances => self.instances_view(p),
-            Page::Account => self.account_view(p),
-            Page::Settings => self.settings_view(p),
+        let body: Element<Msg> = if let Some(d) = &self.detail {
+            // mod/modpack details overlay every page: the new-instance modpack
+            // path and the browse view both open it
+            self.detail_view(p, d)
+        } else {
+            match self.page {
+                Page::Setup => self.setup_view(p),
+                Page::Instances => self.instances_view(p),
+                Page::Account => self.account_view(p),
+                Page::Settings => self.settings_view(p),
+            }
         };
         let mut main = column![].spacing(design::SPACE_3);
         if let Some(n) = &self.note {
@@ -3056,59 +3106,111 @@ impl App {
     }
 
     /// The search box plus results, or the open project page instead.
-    fn browse_view<'a>(&'a self, p: &'static Palette, found: Column<'a, Msg>) -> Element<'a, Msg> {
-        if let Some(d) = &self.detail {
-            return column![
-                row![
-                    button(icon(BACK, design::SIZE_ICON, p.ink2))
-                        .on_press(Msg::CloseDetails)
-                        .padding(design::SPACE_1)
-                        .style(move |_, st| button_style(p, Kind::Quiet, st)),
-                    text(d.hit.title.as_str())
-                        .size(design::TEXT_LG)
-                        .color(p.ink),
-                ]
-                .spacing(design::SPACE_2)
-                .align_y(iced::Center),
-                row![
-                    self.hit_icon(&d.hit, 48.0),
-                    column![
-                        text(format!(
-                            "by {}  ·  {} downloads",
-                            d.hit.author,
-                            crate::readme::thousands(d.hit.downloads)
-                        ))
+    fn detail_view<'a>(&'a self, p: &'static Palette, d: &'a ModDetail) -> Element<'a, Msg> {
+        let mut detail_col = column![
+            row![
+                button(icon(BACK, design::SIZE_ICON, p.ink2))
+                    .on_press(Msg::CloseDetails)
+                    .padding(design::SPACE_1)
+                    .style(move |_, st| button_style(p, Kind::Quiet, st)),
+                text(d.hit.title.as_str())
+                    .size(design::TEXT_LG)
+                    .color(p.ink),
+            ]
+            .spacing(design::SPACE_2)
+            .align_y(iced::Center),
+            row![
+                self.hit_icon(&d.hit, 48.0),
+                column![
+                    text(format!(
+                        "by {}  ·  {} downloads",
+                        d.hit.author,
+                        crate::readme::thousands(d.hit.downloads)
+                    ))
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+                    text(d.hit.description.as_str())
                         .size(design::TEXT_SM)
-                        .color(p.ink3),
-                        text(d.hit.description.as_str())
-                            .size(design::TEXT_SM)
-                            .color(p.ink2),
-                    ]
-                    .width(Fill),
-                    btn(
-                        p,
-                        "install",
-                        Kind::Primary,
-                        (!self.busy).then(|| Msg::InstallHit(d.hit.clone()))
-                    ),
+                        .color(p.ink2),
                 ]
-                .spacing(design::SPACE_2)
-                .align_y(iced::Center),
+                .width(Fill),
+                btn(
+                    p,
+                    "install",
+                    Kind::Primary,
+                    (!self.busy).then(|| Msg::InstallHit(d.hit.clone()))
+                ),
+            ]
+            .spacing(design::SPACE_2)
+            .align_y(iced::Center),
+        ];
+        if self.browse_kind == BrowseKind::Modpacks {
+            detail_col = detail_col.push({
+                let mut versions_col = Column::new().spacing(2);
+                match &d.versions {
+                    Some(vs) => {
+                        for v in vs.iter().take(40) {
+                            versions_col = versions_col.push(
+                                row![
+                                    text(v.version_number.as_str())
+                                        .size(design::TEXT_SM)
+                                        .color(p.ink),
+                                    text(format!(
+                                        "{}  ·  {}",
+                                        v.game_versions.join(", "),
+                                        v.loaders.join("/")
+                                    ))
+                                    .size(design::TEXT_SM)
+                                    .color(p.ink3)
+                                    .width(Fill),
+                                    btn(
+                                        p,
+                                        "install",
+                                        Kind::Quiet,
+                                        (!self.busy).then(|| {
+                                            Msg::InstallPackVersion(d.hit.clone(), v.id.clone())
+                                        })
+                                    ),
+                                ]
+                                .spacing(design::SPACE_2)
+                                .align_y(iced::Center),
+                            );
+                        }
+                    }
+                    None => {
+                        versions_col = versions_col.push(
+                            text("loading versions...")
+                                .size(design::TEXT_SM)
+                                .color(p.ink3),
+                        );
+                    }
+                }
+                column![
+                    label(p, "versions"),
+                    scrollable(versions_col).height(Length::Fixed(170.0))
+                ]
+                .spacing(design::SPACE_1)
+            });
+        }
+        detail_col
+            .push(
                 scrollable(
                     text(
                         d.body
                             .as_deref()
                             .map(crate::readme::plain)
-                            .unwrap_or_else(|| "loading...".to_string())
+                            .unwrap_or_else(|| "loading...".to_string()),
                     )
                     .size(design::TEXT_SM)
-                    .color(p.ink2)
+                    .color(p.ink2),
                 )
                 .height(Fill),
-            ]
+            )
             .spacing(design::SPACE_2)
-            .into();
-        }
+            .into()
+    }
+
+    fn browse_view<'a>(&'a self, p: &'static Palette, found: Column<'a, Msg>) -> Element<'a, Msg> {
         let mut kinds = row![].spacing(design::SPACE_1);
         for k in BrowseKind::ALL {
             kinds = kinds.push(btn(

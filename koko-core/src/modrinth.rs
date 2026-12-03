@@ -209,7 +209,7 @@ impl Modrinth {
             .await
     }
 
-    async fn version_by_id(&self, id: &str) -> Result<Version, CoreError> {
+    pub async fn version_by_id(&self, id: &str) -> Result<Version, CoreError> {
         self.get(&format!("/version/{}", urlenc(id))).await
     }
 
