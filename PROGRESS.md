@@ -514,3 +514,10 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Clicking a modpack's "details" now opens a details view everywhere (previously never opened from the new-instance modpack path): back button, pack header, live version list from Modrinth (up to 40, each with game versions + loaders + per-version install), body text below.
 - install_pack(hit, Option<version_id>): picking a version installs that exact pack version; the plain install button still takes the latest. modrinth::version_by_id is now pub.
 - GUI-verified in Xvfb (g16-detail.png, real Modrinth data for Fabulously Optimized).
+
+## v0.3.1 shipped + follow-up batch (pushed f358499)
+- v0.3.1 live, all CI green, tarball smoke tested.
+- Details readme: real markdown via iced markdown widget, parsed once and cached (fixes reported scroll lag); links open in browser. GUI-verified (g17-md).
+- Logs/play tabs: outer page scroll removed so log panels height(Fill): fills window, no clipped last line (g18). crash-reports/*.txt listed in logs view. Play-tab live log prettified like the logs tab.
+- Flatpak: socket=x11 always (fallback-x11 hid X11 on Wayland, killing LWJGL2 with "Could not open X display connection"). Crash rules: X display + NoClassDefFoundError org/lwjgl, unit tested on his real lines.
+- readme.rs reduced to the thousands() helper; plain-text renderer deleted.
