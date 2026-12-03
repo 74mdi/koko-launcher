@@ -627,7 +627,7 @@ async fn run(cli: Cli) -> R<()> {
                 row("edition", "Bedrock".to_string());
                 row(
                     "backend",
-                    match koko_core::bedrock::detect() {
+                    match koko_core::bedrock::detect(&layout.root) {
                         Some(b) => b.label(),
                         None => format!("not found ({})", koko_core::bedrock::INSTALL_HINT),
                     },
@@ -895,12 +895,18 @@ async fn add_modrinth(
 async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option<String>) -> R<()> {
     let mut inst = find(layout, name)?;
     if inst.is_bedrock() {
-        let Some(b) = koko_core::bedrock::detect() else {
-            return Err(format!(
-                "mcpelauncher not found: {}",
-                koko_core::bedrock::INSTALL_HINT
-            )
-            .into());
+        let b = match koko_core::bedrock::detect(&layout.root) {
+            Some(b) => b,
+            None => {
+                println!(
+                    "mcpelauncher not set up yet; downloading the official build v{} (one time)",
+                    koko_core::bedrock::MCPE_VERSION
+                );
+                let dl = downloader(settings)?;
+                let b = koko_core::bedrock::install(&layout.root, &dl, None).await?;
+                println!("ready: {}", b.label());
+                b
+            }
         };
         println!("starting {}", b.label());
         println!("Bedrock downloads and Xbox Live sign-in happen inside mcpelauncher.");
