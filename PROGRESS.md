@@ -412,3 +412,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - `koko bedrock-import --label NAME` keeps a build under bedrock/games/<id>; `bedrock-games [--json]`, `bedrock-use <instance> <build> [--isolated on|off]`, `bedrock-remove`.
 - New Bedrock instances keep their own data (`-dd <instance>/minecraft`); older ones stay shared. Legacy bedrock/game shows as build `default`.
 - Unit tested: slug, list/find, launch arguments, missing-build message. NOT tested: a real import or launch, there is no APK in the sandbox. The user must import their own APK.
+
+## Phase 3 Bedrock 2 and 3: Java-like Bedrock instances, launch settings
+- Bedrock 2: create, duplicate, rename, group, notes, shortcut run for real on a Bedrock instance; `instance list/set --json` now shows the Bedrock fields.
+- Bedrock 3: `-ww/-wh`, `-df`, `-fes` (checked against `mcpelauncher-client --help`), GPU env, env map, wrapper. Unit tested only. Fullscreen, UI scale and FPS are NOT done: the client has no flags for them. See docs/bedrock.md.

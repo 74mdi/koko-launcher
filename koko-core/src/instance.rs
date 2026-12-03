@@ -99,6 +99,16 @@ pub struct InstanceConfig {
     /// mcpelauncher folder. New Bedrock instances turn this on; older ones keep their data where it was.
     #[serde(default)]
     pub bedrock_isolated: bool,
+    /// Bedrock only: GPU choice. "" = system default, "offload" = Mesa/PRIME offload (DRI_PRIME=1),
+    /// "nvidia" = NVIDIA render offload.
+    #[serde(default)]
+    pub bedrock_gpu: String,
+    /// Bedrock only: start the client with FMOD off (no sound, avoids audio-device crashes).
+    #[serde(default)]
+    pub bedrock_no_audio: bool,
+    /// Bedrock only: force an OpenGL ES surface instead of the desktop-GL patch.
+    #[serde(default)]
+    pub bedrock_gles: bool,
     /// Seconds since the Unix epoch.
     #[serde(default)]
     pub created: u64,
@@ -132,6 +142,9 @@ impl InstanceConfig {
             force_x11: false,
             bedrock_game: String::new(),
             bedrock_isolated: false,
+            bedrock_gpu: String::new(),
+            bedrock_no_audio: false,
+            bedrock_gles: false,
             created: now(),
             last_played: 0,
             play_time_secs: 0,

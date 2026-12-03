@@ -357,7 +357,61 @@ pub fn launch_command(
     if let Some(d) = &data {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    Ok((backend.command_with(&build.dir, data.as_deref()), build))
+    let mut cmd = backend.command_with(&build.dir, data.as_deref());
+    apply_settings(&mut cmd, inst);
+    Ok((with_wrapper(cmd, &inst.config.wrapper), build))
+}
+
+/// Per-instance launch settings. Only options the headless client really has: window size,
+/// FMOD off, forced GLES. Fullscreen, UI scale and frame rate are in-game settings, not flags.
+pub fn apply_settings(cmd: &mut Command, inst: &crate::instance::Instance) {
+    let c = &inst.config;
+    if let Some(w) = c.width {
+        cmd.arg("-ww").arg(w.to_string());
+    }
+    if let Some(h) = c.height {
+        cmd.arg("-wh").arg(h.to_string());
+    }
+    if c.bedrock_no_audio {
+        cmd.arg("-df");
+    }
+    if c.bedrock_gles {
+        cmd.arg("-fes");
+    }
+    match c.bedrock_gpu.as_str() {
+        "offload" => {
+            cmd.env("DRI_PRIME", "1");
+        }
+        "nvidia" => {
+            cmd.env("__NV_PRIME_RENDER_OFFLOAD", "1")
+                .env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+                .env("__VK_LAYER_NV_optimus", "NVIDIA_only");
+        }
+        _ => {}
+    }
+    for (k, v) in &c.env {
+        cmd.env(k, v);
+    }
+}
+
+/// Put a wrapper command (for example `gamemoderun` or `mangohud --dlsym`) in front of the client.
+pub fn with_wrapper(cmd: Command, wrapper: &str) -> Command {
+    let mut words = wrapper.split_whitespace();
+    let Some(first) = words.next() else {
+        return cmd;
+    };
+    let mut w = Command::new(first);
+    w.args(words).arg(cmd.get_program()).args(cmd.get_args());
+    for (k, v) in cmd.get_envs() {
+        match v {
+            Some(v) => w.env(k, v),
+            None => w.env_remove(k),
+        };
+    }
+    if let Some(d) = cmd.get_current_dir() {
+        w.current_dir(d);
+    }
+    w
 }
 
 /// Where this instance's own Bedrock data goes when it is isolated.
@@ -798,6 +852,30 @@ mod tests {
         assert_eq!(cmd.get_args().count(), 2, "shared data adds no -dd");
         inst2.config.bedrock_game = "gone".into();
         assert!(launch_command(&be, d, &inst2).unwrap_err().contains("gone"));
+        let mut inst3 = inst.clone();
+        inst3.config.width = Some(1280);
+        inst3.config.height = Some(720);
+        inst3.config.bedrock_no_audio = true;
+        inst3.config.bedrock_gles = true;
+        inst3.config.bedrock_gpu = "nvidia".into();
+        inst3.config.wrapper = "gamemoderun --x".into();
+        inst3.config.env.insert("FOO".into(), "bar".into());
+        let (cmd, _) = launch_command(&be, d, &inst3).unwrap();
+        assert_eq!(cmd.get_program(), "gamemoderun");
+        let a: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(&a[..2], ["--x", "/bin/true"]);
+        for want in ["-ww", "1280", "-wh", "720", "-df", "-fes"] {
+            assert!(a.iter().any(|x| x == want), "missing {want}");
+        }
+        let envs: Vec<_> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?, v?.to_str()?)))
+            .collect();
+        assert!(envs.contains(&("FOO", "bar")));
+        assert!(envs.contains(&("__NV_PRIME_RENDER_OFFLOAD", "1")));
         remove_build(d, "release-a").unwrap();
         assert_eq!(list_games(d).len(), 1);
     }

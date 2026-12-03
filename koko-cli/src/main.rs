@@ -140,6 +140,15 @@ enum InstanceCmd {
         /// KEY=VALUE, repeatable. KEY= removes the variable.
         #[arg(long = "env")]
         env: Vec<String>,
+        /// Bedrock: "", offload (Mesa/PRIME) or nvidia.
+        #[arg(long)]
+        bedrock_gpu: Option<String>,
+        /// Bedrock: on turns FMOD off (no sound).
+        #[arg(long)]
+        bedrock_no_audio: Option<String>,
+        /// Bedrock: on forces an OpenGL ES surface.
+        #[arg(long)]
+        bedrock_gles: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -189,6 +198,7 @@ enum AccountCmd {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 enum Cmd {
     /// Show who made this and what it is based on.
     Credits,
@@ -1957,6 +1967,11 @@ fn instance_json(i: &Instance) -> serde_json::Value {
         "env": c.env,
         "tools": c.tools,
         "force_x11": c.force_x11,
+        "bedrock_game": c.bedrock_game,
+        "bedrock_isolated": c.bedrock_isolated,
+        "bedrock_gpu": c.bedrock_gpu,
+        "bedrock_no_audio": c.bedrock_no_audio,
+        "bedrock_gles": c.bedrock_gles,
         "created": c.created,
         "last_played": c.last_played,
         "play_time_secs": c.play_time_secs,
@@ -2065,10 +2080,30 @@ fn instance_cmd(layout: &Layout, cmd: InstanceCmd) -> Result<(), Box<dyn std::er
             pre_launch,
             post_exit,
             env,
+            bedrock_gpu,
+            bedrock_no_audio,
+            bedrock_gles,
             json,
         } => {
             let mut i = find(layout, &instance)?;
             let c = &mut i.config;
+            let onoff = |v: &str| match v {
+                "on" | "true" => Ok(true),
+                "off" | "false" => Ok(false),
+                _ => Err("this option takes on or off"),
+            };
+            if let Some(v) = bedrock_gpu {
+                if !["", "offload", "nvidia"].contains(&v.as_str()) {
+                    return Err("--bedrock-gpu takes offload, nvidia, or empty".into());
+                }
+                c.bedrock_gpu = v;
+            }
+            if let Some(v) = bedrock_no_audio {
+                c.bedrock_no_audio = onoff(&v)?;
+            }
+            if let Some(v) = bedrock_gles {
+                c.bedrock_gles = onoff(&v)?;
+            }
             if let Some(v) = group {
                 c.group = v;
             }
