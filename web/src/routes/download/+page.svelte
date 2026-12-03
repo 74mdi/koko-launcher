@@ -1,3 +1,7 @@
+<script>
+  import { base } from '$app/paths';
+</script>
+
 <h1>Download</h1>
 <p>Every release is on GitHub with a <code>SHA256SUMS</code> file. Check it before you run anything.</p>
 <a class="btn" href="https://github.com/74mdi/koko-launcher/releases/latest">latest release</a>
@@ -13,7 +17,7 @@
 </table>
 <p>
   The Windows and macOS builds are not signed, so expect a SmartScreen or Gatekeeper warning. The packaging
-  scripts that are not yet run on a real machine are listed in <a href="/docs/packaging">packaging notes</a>.
+  scripts that are not yet run on a real machine are listed in <a href="{base}/docs/packaging">packaging notes</a>.
 </p>
 
 <h2>verify</h2>

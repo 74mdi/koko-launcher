@@ -1,14 +1,15 @@
 <script>
+  import { base } from '$app/paths';
   import '$lib/tokens.css';
   import '$lib/site.css';
   let { children } = $props();
 </script>
 
 <header>
-  <a class="brand" href="/">koko</a>
+  <a class="brand" href="{base}/">koko</a>
   <nav>
-    <a href="/download">download</a>
-    <a href="/docs">docs</a>
+    <a href="{base}/download">download</a>
+    <a href="{base}/docs">docs</a>
     <a href="https://github.com/74mdi/koko-launcher">source</a>
   </nav>
 </header>

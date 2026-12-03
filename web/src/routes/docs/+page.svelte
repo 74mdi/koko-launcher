@@ -1,3 +1,7 @@
+<script>
+  import { base } from '$app/paths';
+</script>
+
 <h1>Docs</h1>
 <h2>command line</h2>
 <pre>koko create demo --mc 1.21.4 --loader fabric
@@ -19,7 +23,7 @@ koko launch demo</pre>
 
 <h2>more</h2>
 <ul>
-  <li><a href="/docs/packaging">packaging notes</a></li>
+  <li><a href="{base}/docs/packaging">packaging notes</a></li>
   <li><a href="https://github.com/74mdi/koko-launcher/blob/main/docs/migration-from-prism.md">moving from Prism</a></li>
   <li><a href="https://github.com/74mdi/koko-launcher/blob/main/docs/architecture.md">architecture</a></li>
   <li><a href="https://github.com/74mdi/koko-launcher/blob/main/docs/performance.md">performance budgets</a></li>

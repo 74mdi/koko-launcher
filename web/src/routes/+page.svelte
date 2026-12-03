@@ -1,10 +1,14 @@
+<script>
+  import { base } from '$app/paths';
+</script>
+
 <h1>A small, fast Minecraft launcher.</h1>
 <p>
   Koko Launcher keeps your instances, mods, Java versions and worlds in one compact window. It is written in Rust,
   runs on Linux, Windows and macOS, and has a CLI that does everything the window does.
 </p>
-<a class="btn" href="/download">download</a>
-<a class="btn quiet" href="/docs">read the docs</a>
+<a class="btn" href="{base}/download">download</a>
+<a class="btn quiet" href="{base}/docs">read the docs</a>
 
 <h2>what it does</h2>
 <ul>
