@@ -154,6 +154,9 @@ enum Msg {
     ShowDetails(Hit),
     DetailsBody(Result<String, String>),
     CloseDetails,
+    IconInput(String),
+    SetIcon,
+    ClearIcon,
     Install(String),
     Installed(Result<Vec<String>, String>),
     MaxMem(String),
@@ -205,6 +208,8 @@ struct App {
     hits: Vec<Hit>,
     icons: HashMap<String, iced::widget::image::Handle>,
     detail: Option<ModDetail>,
+    inst_icons: Vec<Option<iced::widget::image::Handle>>,
+    icon_input: String,
     updates: Vec<koko_core::modupdate::Update>,
     worlds: Vec<koko_core::worlds::World>,
     shots: Vec<koko_core::worlds::Screenshot>,
@@ -298,6 +303,8 @@ impl App {
             hits: Vec::new(),
             icons: HashMap::new(),
             detail: None,
+            inst_icons: Vec::new(),
+            icon_input: String::new(),
             updates: Vec::new(),
             worlds: Vec::new(),
             shots: Vec::new(),
@@ -314,6 +321,7 @@ impl App {
             note: None,
         };
         app.sync_selection();
+        app.refresh_inst_icons();
         (app, task)
     }
 
@@ -347,6 +355,15 @@ impl App {
             path: j.path.to_string_lossy().into_owned(),
         }));
         out
+    }
+
+    /// Rebuild the sidebar icons from whatever icon files the instances have now.
+    fn refresh_inst_icons(&mut self) {
+        self.inst_icons = self
+            .instances
+            .iter()
+            .map(|i| i.icon_path().map(iced::widget::image::Handle::from_path))
+            .collect();
     }
 
     fn current_java_choice(&self) -> Option<JavaChoice> {
@@ -544,6 +561,7 @@ impl App {
                 match r {
                     Ok(_) => {
                         self.instances = load_instances(&self.layout);
+                        self.refresh_inst_icons();
                         self.selected = self.instances.len().checked_sub(1);
                         self.creating = false;
                         self.new_name.clear();
@@ -558,6 +576,7 @@ impl App {
                     match i.delete() {
                         Ok(()) => {
                             self.instances = load_instances(&self.layout);
+                            self.refresh_inst_icons();
                             self.selected = if self.instances.is_empty() {
                                 None
                             } else {
@@ -593,6 +612,7 @@ impl App {
                     self.log.push(format!("{}: {}", h.title, h.advice));
                 }
                 self.instances = load_instances(&self.layout);
+                self.refresh_inst_icons();
             }
             Msg::LaunchFailed(e) => {
                 self.running = false;
@@ -689,6 +709,36 @@ impl App {
                 }
             }
             Msg::CloseDetails => self.detail = None,
+            Msg::IconInput(s) => self.icon_input = s,
+            Msg::SetIcon => {
+                if let Some(i) = self.current().cloned() {
+                    let src = std::path::PathBuf::from(self.icon_input.trim());
+                    match std::fs::copy(&src, i.dir.join("icon.png")) {
+                        Ok(_) => {
+                            if let Some(inst) = self.instances.get_mut(self.selected.unwrap_or(0)) {
+                                inst.config.icon = "icon.png".to_string();
+                                self.note = Some(match inst.save() {
+                                    Ok(()) => "icon set".to_string(),
+                                    Err(e) => e.to_string(),
+                                });
+                            }
+                            self.refresh_inst_icons();
+                        }
+                        Err(e) => self.note = Some(format!("cannot read that file: {e}")),
+                    }
+                }
+            }
+            Msg::ClearIcon => {
+                if let Some(inst) = self.instances.get_mut(self.selected.unwrap_or(0)) {
+                    let _ = std::fs::remove_file(inst.dir.join("icon.png"));
+                    inst.config.icon = String::new();
+                    self.note = Some(match inst.save() {
+                        Ok(()) => "icon removed".to_string(),
+                        Err(e) => e.to_string(),
+                    });
+                    self.refresh_inst_icons();
+                }
+            }
             Msg::Install(slug) => return self.install(slug),
             Msg::CheckUpdates => return self.check_updates(),
             Msg::UpdatesFound(r) => {
@@ -1105,19 +1155,34 @@ impl App {
         let mut list = Column::new().spacing(2);
         for (i, inst) in self.instances.iter().enumerate() {
             let sel = self.selected == Some(i) && self.page == Page::Instances && !self.creating;
+            let icon_el: Element<'_, Msg> = match self.inst_icons.get(i).and_then(|h| h.as_ref()) {
+                Some(handle) => image(handle.clone())
+                    .width(Length::Fixed(28.0))
+                    .height(Length::Fixed(28.0))
+                    .into(),
+                None => space()
+                    .width(Length::Fixed(28.0))
+                    .height(Length::Fixed(28.0))
+                    .into(),
+            };
             list = list.push(
                 button(
-                    column![
-                        text(inst.config.name.as_str()).size(design::TEXT_BASE),
-                        text(format!(
-                            "{} {}",
-                            inst.config.mc_version,
-                            inst.config.loader.kind.label()
-                        ))
-                        .size(design::TEXT_XS)
-                        .color(p.ink3),
+                    row![
+                        icon_el,
+                        column![
+                            text(inst.config.name.as_str()).size(design::TEXT_BASE),
+                            text(format!(
+                                "{} {}",
+                                inst.config.mc_version,
+                                inst.config.loader.kind.label()
+                            ))
+                            .size(design::TEXT_XS)
+                            .color(p.ink3),
+                        ]
+                        .spacing(2),
                     ]
-                    .spacing(2),
+                    .spacing(design::SPACE_2)
+                    .align_y(iced::Center),
                 )
                 .on_press(Msg::Pick(i))
                 .width(Fill)
@@ -1644,6 +1709,30 @@ impl App {
             .align_y(iced::Center),
             label(p, "extra java arguments"),
             field(p, "-XX:+UseG1GC", &self.jvm_args, Msg::JvmArgs),
+            label(p, "instance icon (path to an image file)"),
+            row![
+                field(
+                    p,
+                    "/home/you/pictures/icon.png",
+                    &self.icon_input,
+                    Msg::IconInput
+                )
+                .width(Fill),
+                btn(p, "set", Kind::Quiet, Some(Msg::SetIcon)),
+                btn(
+                    p,
+                    "clear",
+                    Kind::Quiet,
+                    self.current()
+                        .and_then(|i| i.icon_path())
+                        .map(|_| Msg::ClearIcon)
+                ),
+            ]
+            .spacing(design::SPACE_2)
+            .align_y(iced::Center),
+            text("or drop an icon.png into the instance folder")
+                .size(design::TEXT_SM)
+                .color(p.ink3),
             btn(p, "save", Kind::Primary, Some(Msg::SaveOptions)),
         ]
         .spacing(design::SPACE_2)

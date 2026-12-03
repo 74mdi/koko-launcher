@@ -155,6 +155,17 @@ impl Instance {
     pub fn mods_dir(&self) -> PathBuf {
         self.game_dir().join("mods")
     }
+    /// The instance's icon file: the configured one, or an `icon.png` dropped
+    /// into the instance folder (the Prism convention).
+    pub fn icon_path(&self) -> Option<PathBuf> {
+        let name = if self.config.icon.is_empty() {
+            "icon.png"
+        } else {
+            self.config.icon.as_str()
+        };
+        let p = self.dir.join(name);
+        p.is_file().then_some(p)
+    }
 
     pub fn create(instances_root: &Path, config: InstanceConfig) -> Result<Instance, CoreError> {
         if config.name.trim().is_empty() {
