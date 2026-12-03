@@ -19,6 +19,7 @@ pub enum CrashKind {
     PortInUse,
     OldOpenGl,
     LoaderTooOld,
+    ModuleConflict,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,9 +41,36 @@ fn class_version(log: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// The `Modules A and B export package C to module D` tail of a
+/// `java.lang.module.ResolutionException` line: (A, B, package, module).
+fn module_conflict(line: &str) -> Option<(String, String, String, String)> {
+    let i = line.find("Modules ")? + "Modules ".len();
+    let rest = &line[i..];
+    let (mods, tail) = rest.split_once(" export package ")?;
+    let (a, b) = mods.split_once(" and ")?;
+    let (pkg, m) = tail.split_once(" to module ")?;
+    let m = m.trim_end_matches(['.', ' ']).to_string();
+    Some((a.trim().into(), b.trim().into(), pkg.trim().into(), m))
+}
+
 pub fn analyze(log: &str) -> Vec<CrashHint> {
     let mut out = Vec::new();
     let has = |s: &str| log.contains(s);
+    if let Some(line) = log.lines().find(|l| {
+        l.contains("java.lang.module.ResolutionException") && l.contains(" export package ")
+    }) {
+        let advice = match module_conflict(line) {
+            Some((a, b, pkg, m)) => format!(
+                "Java is reading '{b}' as a second copy of Minecraft itself: it and '{a}' both carry the package {pkg}, which Java refuses. One of the jars in this instance's mods folder contains minecraft's own code, usually a wrongly downloaded or wrongly named file. Remove that jar and the game should start; the error names the {m} mod as the one that tripped over it."
+            ),
+            None => "Java found two modules shipping the same Minecraft package. One of the jars in the mods folder is not a real mod: it contains minecraft's own code, usually a wrongly downloaded or wrongly named file. Remove it and the game should start.".into(),
+        };
+        out.push(CrashHint {
+            kind: CrashKind::ModuleConflict,
+            title: "A jar in the mods folder is not a real mod".into(),
+            advice,
+        });
+    }
     if has("java.lang.OutOfMemoryError")
         || has("There is insufficient memory for the Java Runtime Environment")
     {
@@ -212,6 +240,20 @@ pub fn analyze(log: &str) -> Vec<CrashHint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_module_resolution_conflict() {
+        // the exact line from a real Forge 1.20.1 crash report
+        let log = "Exception in thread \"main\" java.lang.module.ResolutionException: Modules minecraft and _1._20._1 export package net.minecraft.data to module flerovium\n\tat java.base/java.lang.module.Resolver.resolveFail(Unknown Source)\n";
+        let hints = analyze(log);
+        let h = hints
+            .iter()
+            .find(|h| h.kind == CrashKind::ModuleConflict)
+            .expect("module conflict hint");
+        assert!(h.advice.contains("_1._20._1"), "{}", h.advice);
+        assert!(h.advice.contains("net.minecraft.data"), "{}", h.advice);
+        assert!(h.advice.contains("flerovium"), "{}", h.advice);
+    }
 
     fn kinds(log: &str) -> Vec<CrashKind> {
         analyze(log).into_iter().map(|h| h.kind).collect()

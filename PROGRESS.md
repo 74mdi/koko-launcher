@@ -502,3 +502,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Log prettifier (unit tested, GUI wiring next)
 - `koko_core::logs::prettify` turns Forge's raw log4j XML event dumps into readable lines: `<log4j:Event logger="a.b.C" timestamp="<epoch ms>" level="INFO">` + CDATA message becomes `[HH:MM:SS] [C/INFO] message` in local time (chrono clock feature added to koko-core). Multi-line CDATA messages keep their extra lines indented; anything not an event block passes through unchanged. Unit tested (single event, multi-line message, plain text passthrough). Not yet wired into the logs view; copy/selection/redesign also pending.
+
+## Crash analyzer: module conflict rule (unit tested)
+- His exact crash (java.lang.module.ResolutionException: Modules minecraft and _1._20._1 export package net.minecraft.data to module flerovium) is now recognized by both analyzers (koko-launch for the GUI play log, koko-core for the CLI). The GUI already pushes "title: advice" lines into the play log on game exit; the advice names the bogus jar ('_1._20._1'), the duplicated package, and the mod that tripped over it, and says to pull the wrongly downloaded/misnamed jar out of the mods folder. Unit tested with his verbatim line.

@@ -13,6 +13,11 @@ pub struct Finding {
 pub fn analyze(text: &str) -> Vec<Finding> {
     let rules: &[(&str, &[&str], &str)] = &[
         (
+            "module conflict",
+            &["java.lang.module.ResolutionException"],
+            "a jar in the mods folder is being read as a second copy of Minecraft: it contains minecraft's own code, usually a wrongly downloaded or wrongly named file. Remove that jar; the end of the error line names the mod that tripped over it",
+        ),
+        (
             "out of memory",
             &["java.lang.OutOfMemoryError", "OutOfMemoryError"],
             "the game ran out of memory: raise the memory limit in the instance options (or run `koko tune`)",
