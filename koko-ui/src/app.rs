@@ -194,6 +194,9 @@ enum Msg {
     SetClientId(String),
     SaveSettings,
     SetCfKey(String),
+    ApkPath(String),
+    ImportApk,
+    ImportDone(Result<(), String>),
     SetDiscordId(String),
     ToggleDiscord(bool),
     RunDoctor,
@@ -260,6 +263,7 @@ struct App {
     account: Option<String>,
     login: Option<DeviceCode>,
     offline_name: String,
+    apk_path: String,
     discord_id: String,
     presence: Option<std::sync::mpsc::Sender<crate::presence::Cmd>>,
     // mods
@@ -364,6 +368,7 @@ impl App {
             account,
             login: None,
             offline_name: String::new(),
+            apk_path: String::new(),
             discord_id,
             presence: None,
             mods: Vec::new(),
@@ -981,6 +986,39 @@ impl App {
             }
             Msg::SetCfKey(k) => self.cf_key = k,
             Msg::SetDiscordId(v) => self.discord_id = v,
+            Msg::ApkPath(v) => self.apk_path = v,
+            Msg::ImportApk => {
+                let Some(b) = koko_core::bedrock::detect(&self.layout.root) else {
+                    self.note = Some("press play first so Koko gets mcpelauncher".into());
+                    return Task::none();
+                };
+                let root = self.layout.root.clone();
+                let apks: Vec<std::path::PathBuf> = self
+                    .apk_path
+                    .split(',')
+                    .map(|p| std::path::PathBuf::from(p.trim()))
+                    .collect();
+                self.bedrock_busy = true;
+                self.note = Some("extracting the game files ...".into());
+                return Task::perform(
+                    async move {
+                        koko_core::bedrock::import_apk(&b, &root, &apks)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Msg::ImportDone,
+                );
+            }
+            Msg::ImportDone(r) => {
+                self.bedrock_busy = false;
+                match r {
+                    Ok(()) => {
+                        self.note = Some("game files imported, press play".into());
+                        self.apk_path.clear();
+                    }
+                    Err(e) => self.note = Some(e),
+                }
+            }
             Msg::ToggleDiscord(on) => {
                 self.settings.discord_presence = on;
                 if !on {
@@ -1250,16 +1288,23 @@ impl App {
         if inst.is_bedrock() {
             match koko_core::bedrock::detect(&self.layout.root) {
                 Some(b) => {
+                    if !koko_core::bedrock::game_ready(&self.layout.root) {
+                        self.note = Some(
+                            "import your own Minecraft Bedrock APK first (field below), Koko cannot sign in to Google Play"
+                                .into(),
+                        );
+                        return Task::none();
+                    }
                     let label = b.label();
-                    match b.command().spawn() {
+                    match b
+                        .command(&koko_core::bedrock::game_dir(&self.layout.root))
+                        .spawn()
+                    {
                         Ok(_child) => {
-                            self.log.push(format!("launched {label}"));
-                            self.log.push(
-                                "Bedrock downloads and Xbox Live sign-in happen inside mcpelauncher."
-                                    .to_string(),
-                            );
+                            self.log
+                                .push(format!("started {label}, straight into the game"));
                         }
-                        Err(e) => self.note = Some(format!("could not start mcpelauncher: {e}")),
+                        Err(e) => self.note = Some(format!("could not start the game: {e}")),
                     }
                     return Task::none();
                 }
@@ -1712,12 +1757,30 @@ impl App {
             c = c.push(label(
                 p,
                 match &backend {
-                    Some(b) => format!("mcpelauncher found: {}", b.label()),
+                    Some(b) => format!("{}", b.label()),
                     None => {
-                        "mcpelauncher not set up yet - press play and Koko gets it for you (official build, one time)".to_string()
+                        "mcpelauncher not set up yet - press play and Koko gets it for you (headless client, one time)".to_string()
                     }
                 },
             ));
+            if backend.is_some() && !koko_core::bedrock::game_ready(&self.layout.root) {
+                c = c.push(label(
+                    p,
+                    "game files: none yet. Import your own Minecraft Bedrock APK once (path, or several separated by commas)",
+                ));
+                c = c.push(
+                    row![
+                        field(p, "/path/to/minecraft.apk", &self.apk_path, Msg::ApkPath),
+                        btn(
+                            p,
+                            "import",
+                            Kind::Primary,
+                            (!self.bedrock_busy).then_some(Msg::ImportApk),
+                        ),
+                    ]
+                    .spacing(design::SPACE_2),
+                );
+            }
             if let Some((d, t)) = self.bedrock_dl {
                 let mb = |b: u64| b / 1_000_000;
                 c = c.push(label(

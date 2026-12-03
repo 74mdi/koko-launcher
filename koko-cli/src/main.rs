@@ -58,6 +58,11 @@ enum Cmd {
     },
     /// Sign in with a Microsoft account.
     Login,
+    /// Import your own Minecraft Bedrock APK once (Bedrock instances need it).
+    BedrockImport {
+        /// One or more .apk files from your own Google Play purchase.
+        apks: Vec<std::path::PathBuf>,
+    },
     /// Add an offline account for developer testing (needs a Microsoft sign-in first).
     Offline {
         /// Player name (3-16 letters, digits or _).
@@ -473,6 +478,21 @@ async fn run(cli: Cli) -> R<()> {
             )?;
             accounts.save(&layout.accounts_file())?;
             println!("signed in as {}", session.name);
+        }
+        Cmd::BedrockImport { apks } => {
+            let settings = Settings::load(&layout.settings_file()).unwrap_or_default();
+            let b = match koko_core::bedrock::detect(&layout.root) {
+                Some(b) => b,
+                None => {
+                    println!("getting the official mcpelauncher client (one time)");
+                    koko_core::bedrock::install(&layout.root, &downloader(&settings)?, None).await?
+                }
+            };
+            koko_core::bedrock::import_apk(&b, &layout.root, &apks).await?;
+            println!(
+                "game files imported into {}",
+                koko_core::bedrock::game_dir(&layout.root).display()
+            );
         }
         Cmd::Offline { name } => {
             let mut a = Accounts::load(&layout.accounts_file())?;
@@ -925,10 +945,16 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
                 b
             }
         };
+        if !koko_core::bedrock::game_ready(&layout.root) {
+            return Err("no Bedrock game files yet: run `koko bedrock-import PATH.apk` with your own Minecraft Bedrock APK (Koko cannot sign in to Google Play)".into());
+        }
         println!("starting {}", b.label());
-        println!("Bedrock downloads and Xbox Live sign-in happen inside mcpelauncher.");
-        let mut child = b.command().spawn()?;
+        let started = koko_core::instance::now();
+        let mut child = b
+            .command(&koko_core::bedrock::game_dir(&layout.root))
+            .spawn()?;
         child.wait()?;
+        let _ = inst.record_played(started, koko_core::instance::now());
         return Ok(());
     }
     let dl = downloader(settings)?;
