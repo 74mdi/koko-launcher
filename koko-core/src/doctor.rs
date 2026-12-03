@@ -262,11 +262,17 @@ pub async fn run_all(layout: &Layout, dl: &Downloader) -> Vec<Check> {
 /// Bedrock support: mcpelauncher presence plus the CPU features it needs.
 pub fn bedrock(layout: &Layout) -> Check {
     match crate::bedrock::detect(&layout.root) {
-        Some(b) => check(
+        Some(b) if crate::bedrock::game_ready(&layout.root) => check(
             "bedrock",
             Level::Ok,
-            format!("mcpelauncher found: {}", b.label()),
+            format!("{}, game files imported", b.label()),
             "",
+        ),
+        Some(b) => check(
+            "bedrock",
+            Level::Warn,
+            format!("{}, no game files yet", b.label()),
+            "import your own Minecraft Bedrock APK once: koko bedrock-import PATH.apk",
         ),
         None => {
             let (missing, cpu_ok) = crate::bedrock::cpu_features();

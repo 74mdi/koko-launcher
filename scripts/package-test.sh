@@ -34,9 +34,13 @@ echo "ok: metainfo is well-formed XML"
 for f in /usr/bin/koko /usr/bin/koko-launcher \
   /usr/share/licenses/koko-launcher/LICENSE \
   /usr/share/licenses/koko-launcher/THIRD-PARTY-NOTICES.md \
-  /usr/lib/koko-launcher/mcpelauncher/AppRun \
-  /usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-ui-qt \
+  /usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-client \
+  /usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-extract \
   /usr/share/icons/hicolor/256x256/apps/dev.koko.KokoLauncher.png; do
   test -f "$WORK/root$f" || { echo "missing $f"; exit 1; }
 done
 echo "ok: all expected files present"
+for gone in AppRun usr/bin/mcpelauncher-ui-qt usr/qml; do
+  test ! -e "$WORK/root/usr/lib/koko-launcher/mcpelauncher/$gone" || { echo "GUI part still shipped: $gone"; exit 1; }
+done
+echo "ok: no Qt window shipped, headless client only"

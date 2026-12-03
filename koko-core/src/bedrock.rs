@@ -1,11 +1,14 @@
 //! Bedrock Edition support through the external mcpelauncher project
 //! (https://github.com/minecraft-linux/mcpelauncher-manifest, GPLv3).
 //!
-//! Koko never downloads the game: mcpelauncher itself signs into Google Play,
-//! which requires owning Minecraft Bedrock there, and downloads the Android
-//! build. Koko ships or fetches the project's own official build, unmodified,
-//! and starts it as its own program, the same way Prism opens an external
-//! tool. No mcpelauncher code is part of Koko's MIT sources.
+//! Koko never downloads the game and never opens mcpelauncher's Qt window.
+//! It runs only the headless `mcpelauncher-client` binary straight into the
+//! game, against game files the owner imports from their own Minecraft
+//! Bedrock APK (`mcpelauncher-extract`). Google Play sign-in and the game
+//! download live in mcpelauncher's Qt UI, which Koko does not ship, so the
+//! owner brings the APK from their own purchase. Koko ships or fetches the
+//! project's official build, unmodified apart from dropping the Qt parts it
+//! never runs. No mcpelauncher code is part of Koko's MIT sources.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,10 +16,13 @@ use std::process::Command;
 use koko_download::{Downloader, Job, OnProgress};
 
 /// What the user needs to know before pressing play on a Bedrock instance.
-pub const REQUIREMENTS: &str = "Bedrock Edition runs through the mcpelauncher project. \
-It needs Minecraft: Bedrock bought on Google Play (sign-in and the game download \
-happen inside mcpelauncher, with an Xbox Live account), a 64-bit x86 or ARM CPU with \
-SSSE3/SSE4.1/SSE4.2/POPCNT on x86, and OpenGL ES 3.0 for recent versions.";
+pub const REQUIREMENTS: &str = "Bedrock Edition runs through the mcpelauncher project's \
+headless client, with no Qt window. It needs the Minecraft: Bedrock APK from your own Google Play \
+purchase (Koko cannot sign in to Google Play; import the APK once and Koko extracts it), \
+a 64-bit x86 CPU with SSSE3/SSE4.1/SSE4.2/POPCNT, and OpenGL ES 3.0 for recent versions. \
+Xbox Live sign-in needs mcpelauncher's Qt UI, so online Xbox features are not available \
+from Koko. On ARM Linux upstream publishes an arm64 build, but Koko has not tested it; \
+treat Bedrock there as unverified.";
 
 /// Shown when mcpelauncher is not set up yet. Koko sets it up itself.
 pub const INSTALL_HINT: &str =
@@ -64,55 +70,141 @@ pub fn asset() -> Option<Asset> {
     })
 }
 
-/// A way to start mcpelauncher on this machine.
+/// A way to start the headless mcpelauncher client on this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Backend {
-    /// The official build shipped inside Koko's packages (path to AppRun).
+    /// The trimmed official build shipped inside Koko's packages (tree root).
     Bundled(PathBuf),
-    /// The official build Koko downloaded into its data dir (path to AppRun).
+    /// The trimmed official build Koko downloaded into its data dir (tree root).
     Managed(PathBuf),
-    /// `mcpelauncher-ui-qt` on PATH (distro package or manual install).
+    /// `mcpelauncher-client` on PATH (distro package or manual install).
     Native(PathBuf),
-    /// The Flathub build.
-    Flatpak,
 }
 
 impl Backend {
-    /// The command that opens the mcpelauncher window.
-    pub fn command(&self) -> Command {
+    /// The headless client binary.
+    pub fn client(&self) -> PathBuf {
         match self {
-            Backend::Bundled(p) | Backend::Managed(p) | Backend::Native(p) => Command::new(p),
-            Backend::Flatpak => {
-                let mut c = Command::new("flatpak");
-                c.arg("run").arg("io.mrarm.mcpelauncher");
-                c
+            Backend::Bundled(root) | Backend::Managed(root) => {
+                root.join("usr/bin/mcpelauncher-client")
+            }
+            Backend::Native(p) => p.clone(),
+        }
+    }
+
+    fn extract_bin(&self) -> PathBuf {
+        match self {
+            Backend::Bundled(root) | Backend::Managed(root) => {
+                root.join("usr/bin/mcpelauncher-extract")
+            }
+            Backend::Native(p) => p
+                .parent()
+                .map(|d| d.join("mcpelauncher-extract"))
+                .filter(|p| p.is_file())
+                .or_else(|| on_path("mcpelauncher-extract"))
+                .unwrap_or_else(|| PathBuf::from("mcpelauncher-extract")),
+        }
+    }
+
+    fn apply_env(&self, c: &mut Command) {
+        if let Backend::Bundled(root) | Backend::Managed(root) = self {
+            let lib = root.join("usr/lib");
+            let existing = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+            let mut paths = vec![lib];
+            paths.extend(std::env::split_paths(&existing));
+            if let Ok(joined) = std::env::join_paths(paths) {
+                c.env("LD_LIBRARY_PATH", joined);
             }
         }
     }
 
+    /// The command that runs the game straight from `game_dir`, no window of
+    /// mcpelauncher's own.
+    pub fn command(&self, game_dir: &Path) -> Command {
+        let mut c = Command::new(self.client());
+        self.apply_env(&mut c);
+        c.arg("-dg").arg(game_dir);
+        c
+    }
+
     pub fn label(&self) -> String {
         match self {
-            Backend::Bundled(_) => format!("mcpelauncher v{MCPE_VERSION} (comes with Koko)"),
-            Backend::Managed(_) => format!("mcpelauncher v{MCPE_VERSION} (downloaded by Koko)"),
-            Backend::Native(p) => format!("mcpelauncher-ui-qt ({})", p.display()),
-            Backend::Flatpak => "flatpak io.mrarm.mcpelauncher".to_string(),
+            Backend::Bundled(_) => format!("mcpelauncher-client v{MCPE_VERSION} (comes with Koko)"),
+            Backend::Managed(_) => {
+                format!("mcpelauncher-client v{MCPE_VERSION} (downloaded by Koko)")
+            }
+            Backend::Native(p) => format!("mcpelauncher-client ({})", p.display()),
         }
     }
+}
+
+/// Where the extracted game files live.
+pub fn game_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("bedrock").join("game")
+}
+
+/// Whether game files were imported already.
+pub fn game_ready(data_dir: &Path) -> bool {
+    std::fs::read_dir(game_dir(data_dir))
+        .map(|mut d| d.next().is_some())
+        .unwrap_or(false)
+}
+
+/// Extract the owner's own Minecraft Bedrock APK(s) into Koko's game dir.
+pub async fn import_apk(
+    backend: &Backend,
+    data_dir: &Path,
+    apks: &[PathBuf],
+) -> Result<(), BedrockError> {
+    if apks.is_empty() {
+        return Err(BedrockError::Unpack("no APK given".into()));
+    }
+    for a in apks {
+        let ok = a
+            .extension()
+            .map(|e| e.eq_ignore_ascii_case("apk"))
+            .unwrap_or(false);
+        if !ok || !a.is_file() {
+            return Err(BedrockError::Unpack(format!(
+                "{} is not an .apk file",
+                a.display()
+            )));
+        }
+    }
+    let dest = game_dir(data_dir);
+    let staging = data_dir.join("bedrock").join("game.new");
+    let _ = tokio::fs::remove_dir_all(&staging).await;
+    tokio::fs::create_dir_all(&staging).await?;
+    let mut cmd = tokio::process::Command::new(backend.extract_bin());
+    if let Backend::Bundled(root) | Backend::Managed(root) = backend {
+        cmd.env("LD_LIBRARY_PATH", root.join("usr/lib"));
+    }
+    cmd.args(apks).arg(&staging);
+    let out = cmd.output().await?;
+    if !out.status.success() {
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        return Err(BedrockError::Unpack(format!(
+            "mcpelauncher-extract failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    let _ = tokio::fs::remove_dir_all(&dest).await;
+    tokio::fs::rename(&staging, &dest).await?;
+    Ok(())
 }
 
 /// The extracted official build shipped next to Koko's binaries.
 /// Packagers put it at `<prefix>/lib/koko-launcher/mcpelauncher/` (deb, rpm,
 /// AppImage) or in a `mcpelauncher/` folder beside the binaries (tarball).
-fn bundled_apprun() -> Option<PathBuf> {
+fn bundled_root() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     for candidate in [
-        dir.join("../lib/koko-launcher/mcpelauncher/AppRun"),
-        dir.join("mcpelauncher/AppRun"),
+        dir.join("../lib/koko-launcher/mcpelauncher"),
+        dir.join("mcpelauncher"),
     ] {
-        let p = candidate;
-        if p.is_file() {
-            return p.canonicalize().ok();
+        if candidate.join("usr/bin/mcpelauncher-client").is_file() {
+            return candidate.canonicalize().ok();
         }
     }
     None
@@ -123,9 +215,55 @@ pub fn managed_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("bedrock").join("mcpelauncher")
 }
 
-fn managed_apprun(data_dir: &Path) -> Option<PathBuf> {
-    let p = managed_dir(data_dir).join("AppRun");
-    p.is_file().then_some(p)
+fn managed_root(data_dir: &Path) -> Option<PathBuf> {
+    let p = managed_dir(data_dir);
+    p.join("usr/bin/mcpelauncher-client").is_file().then_some(p)
+}
+
+/// What Koko never runs: mcpelauncher's Qt window, its web engine and the
+/// AppImage plumbing. Only the headless client, 32-bit client and extractor
+/// stay.
+pub const DROPPED_FROM_BUILD: &[&str] = &[
+    "AppRun",
+    "usr/bin/mcpelauncher-ui-qt",
+    "usr/bin/msa-ui-qt",
+    "usr/bin/mcpelauncher-webview",
+    "usr/bin/appimageupdatetool",
+    "usr/bin/qt.conf",
+    "usr/qml",
+    "usr/plugins",
+    "usr/translations",
+    "usr/resources",
+    "usr/libexec",
+    "usr/include",
+    "usr/share",
+    "apprun-hooks",
+    "mcpelauncher-ui-qt.desktop",
+    "mcpelauncher-ui-qt.svg",
+    ".DirIcon",
+];
+
+/// Strip the Qt parts from an unpacked official build, leaving the headless client.
+pub fn trim_to_headless(root: &Path) -> std::io::Result<()> {
+    for rel in DROPPED_FROM_BUILD {
+        let p = root.join(rel);
+        if p.is_dir() {
+            std::fs::remove_dir_all(&p)?;
+        } else if p.exists() {
+            std::fs::remove_file(&p)?;
+        }
+    }
+    for lib_dir in ["usr/lib", "usr/lib32"] {
+        if let Ok(rd) = std::fs::read_dir(root.join(lib_dir)) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if n.starts_with("libQt5") || n.starts_with("libappimageupdate") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Find an executable `name` on PATH.
@@ -142,22 +280,13 @@ fn on_path(name: &str) -> Option<PathBuf> {
 
 /// Find a usable mcpelauncher: Koko's own copy first, then the system's.
 pub fn detect(data_dir: &Path) -> Option<Backend> {
-    if let Some(p) = bundled_apprun() {
+    if let Some(p) = bundled_root() {
         return Some(Backend::Bundled(p));
     }
-    if let Some(p) = managed_apprun(data_dir) {
+    if let Some(p) = managed_root(data_dir) {
         return Some(Backend::Managed(p));
     }
-    if let Some(p) = on_path("mcpelauncher-ui-qt") {
-        return Some(Backend::Native(p));
-    }
-    let flatpak = Command::new("flatpak")
-        .args(["info", "io.mrarm.mcpelauncher"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .ok()?;
-    flatpak.success().then_some(Backend::Flatpak)
+    on_path("mcpelauncher-client").map(Backend::Native)
 }
 
 /// Setting mcpelauncher up can fail.
@@ -217,11 +346,13 @@ pub async fn install(
     tokio::fs::rename(scratch.join("squashfs-root"), &target).await?;
     let _ = tokio::fs::remove_dir_all(&scratch).await;
     let _ = tokio::fs::remove_file(&archive).await;
-    let apprun = target.join("AppRun");
-    if !apprun.is_file() {
-        return Err(BedrockError::Unpack("no AppRun in the build".to_string()));
+    trim_to_headless(&target)?;
+    if !target.join("usr/bin/mcpelauncher-client").is_file() {
+        return Err(BedrockError::Unpack(
+            "no mcpelauncher-client in the build".to_string(),
+        ));
     }
-    Ok(Backend::Managed(apprun))
+    Ok(Backend::Managed(target))
 }
 
 /// The CPU features mcpelauncher needs on x86_64 Linux, and which are present.
@@ -249,17 +380,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flatpak_command_shape() {
-        let c = Backend::Flatpak.command();
+    fn bundled_command_runs_the_headless_client() {
+        let b = Backend::Bundled(PathBuf::from("/x/mcpelauncher"));
+        let c = b.command(Path::new("/g"));
+        assert_eq!(
+            c.get_program(),
+            "/x/mcpelauncher/usr/bin/mcpelauncher-client"
+        );
         let args: Vec<_> = c.get_args().collect();
-        assert_eq!(c.get_program(), "flatpak");
-        assert_eq!(args, ["run", "io.mrarm.mcpelauncher"]);
+        assert_eq!(args, ["-dg", "/g"]);
+        let env: Vec<_> = c.get_envs().collect();
+        assert!(env.iter().any(|(k, _)| *k == "LD_LIBRARY_PATH"));
     }
 
     #[test]
-    fn bundled_command_runs_apprun() {
-        let c = Backend::Bundled(PathBuf::from("/x/mcpelauncher/AppRun")).command();
-        assert_eq!(c.get_program(), "/x/mcpelauncher/AppRun");
+    fn trim_removes_qt_and_keeps_the_client() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = tmp.path();
+        std::fs::create_dir_all(r.join("usr/bin")).unwrap();
+        std::fs::create_dir_all(r.join("usr/lib")).unwrap();
+        std::fs::create_dir_all(r.join("usr/qml")).unwrap();
+        for f in [
+            "usr/bin/mcpelauncher-client",
+            "usr/bin/mcpelauncher-ui-qt",
+            "usr/lib/libQt5Core.so.5",
+            "usr/lib/libcurl.so.4",
+            "AppRun",
+        ] {
+            std::fs::write(r.join(f), b"x").unwrap();
+        }
+        trim_to_headless(r).unwrap();
+        assert!(r.join("usr/bin/mcpelauncher-client").is_file());
+        assert!(r.join("usr/lib/libcurl.so.4").is_file());
+        assert!(!r.join("usr/bin/mcpelauncher-ui-qt").exists());
+        assert!(!r.join("usr/lib/libQt5Core.so.5").exists());
+        assert!(!r.join("usr/qml").exists());
+        assert!(!r.join("AppRun").exists());
+    }
+
+    #[test]
+    fn game_ready_only_after_import() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!game_ready(tmp.path()));
+        std::fs::create_dir_all(game_dir(tmp.path())).unwrap();
+        assert!(!game_ready(tmp.path()));
+        std::fs::write(game_dir(tmp.path()).join("x"), b"1").unwrap();
+        assert!(game_ready(tmp.path()));
     }
 
     #[test]
@@ -275,7 +441,12 @@ mod tests {
     fn detect_finds_kokos_own_download() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(managed_dir(tmp.path())).unwrap();
-        std::fs::write(managed_dir(tmp.path()).join("AppRun"), b"#!/bin/sh\n").unwrap();
+        std::fs::create_dir_all(managed_dir(tmp.path()).join("usr/bin")).unwrap();
+        std::fs::write(
+            managed_dir(tmp.path()).join("usr/bin/mcpelauncher-client"),
+            b"#!/bin/sh\n",
+        )
+        .unwrap();
         match detect(tmp.path()) {
             // The dev binary has no bundled copy, so the managed one wins.
             Some(Backend::Managed(_)) | Some(Backend::Bundled(_)) => {}
@@ -288,10 +459,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // May still find a bundled copy in a packaged tree; in dev it is None.
         if let Some(b) = detect(tmp.path()) {
-            assert!(matches!(
-                b,
-                Backend::Bundled(_) | Backend::Native(_) | Backend::Flatpak
-            ));
+            assert!(matches!(b, Backend::Bundled(_) | Backend::Native(_)));
         }
     }
 
