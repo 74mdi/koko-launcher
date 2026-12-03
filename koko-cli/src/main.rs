@@ -88,6 +88,8 @@ enum Cmd {
     Import { path: PathBuf },
     /// Export an instance as a .mrpack.
     Export { name: String, out: PathBuf },
+    /// Zip logs, crash reports and the config into a shareable bundle, with secrets and your home path removed.
+    CrashReport { instance: String, out: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -422,6 +424,14 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &name)?;
             koko_core::mrpack::export(&inst, &out, "1.0.0")?;
             println!("wrote {}", out.display());
+        }
+        Cmd::CrashReport { instance, out } => {
+            let inst = find(&layout, &instance)?;
+            let home = std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default();
+            koko_core::export::crash_bundle(&inst, &out, &home)?;
+            println!("wrote {} (tokens and home path redacted)", out.display());
         }
     }
     Ok(())

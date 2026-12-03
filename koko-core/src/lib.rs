@@ -7,6 +7,7 @@ pub mod bisect;
 pub mod clean;
 pub mod curseforge;
 pub mod doctor;
+pub mod export;
 pub mod forge;
 pub mod install;
 pub mod instance;
