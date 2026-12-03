@@ -20,6 +20,14 @@ Minecraft versions known to launch are in [docs/compatibility.md](docs/compatibi
 
 Bedrock instances run through the [mcpelauncher](https://github.com/minecraft-linux/mcpelauncher-manifest) project's headless `mcpelauncher-client`, started straight into the game with no mcpelauncher window. Koko's Linux packages ship the project's official build inside, with the Qt window and web engine removed (a separate GPLv3 program, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)), so there is nothing to install and no flatpak needed. A bare `cargo build` downloads the same official build into Koko's data folder on first play. **Game files:** Koko cannot sign in to Google Play (that lives in mcpelauncher's Qt UI, which Koko does not ship) and never downloads the game. You import the Minecraft: Bedrock APK from your own purchase once, with `koko bedrock-import PATH.apk` or the import field on the Bedrock play view, and Koko extracts it with `mcpelauncher-extract`. Xbox Live sign-in also needs the Qt UI, so Xbox online features are not available from Koko. x86_64 only is tested; upstream publishes an arm64 build that Koko has not run. `koko doctor` checks the setup and the CPU features it needs.
 
+## ARM and updates
+
+- Linux aarch64 packages (tar.gz, deb, rpm, AppImage) are built and checked on a native arm64 runner in CI. Bedrock on ARM is untested.
+- Koko checks for a newer release shortly after start and installs it only after the SHA-256 matches and the new binary reports the new version. The old binary is kept and restored if anything fails. Turn it off in Settings, or run `koko update` yourself.
+- The bundled mcpelauncher client can update itself the same way (`koko bedrock-update`). Upstream publishes no checksums, so Koko checks the exact size, a clean unpack and that the new client starts.
+- Nothing updates while a game is running.
+- Settings also has "when a game starts": keep the launcher open, minimize it, or close it.
+
 ## Use it
 
 ```
