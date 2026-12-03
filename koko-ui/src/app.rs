@@ -138,6 +138,8 @@ enum Msg {
     SetCfKey(String),
     RunDoctor,
     DoctorDone(Vec<koko_core::doctor::Check>),
+    CheckAppUpdate,
+    AppUpdateDone(Result<koko_core::update::ReleaseInfo, String>),
 }
 
 struct App {
@@ -176,6 +178,7 @@ struct App {
     server_addr: String,
     server_status: Option<Result<koko_core::servers::Status, String>>,
     pinging: bool,
+    app_update: Option<Result<koko_core::update::ReleaseInfo, String>>,
     busy: bool,
     // options
     max_mem: String,
@@ -252,6 +255,7 @@ impl App {
             server_addr: String::new(),
             server_status: None,
             pinging: false,
+            app_update: None,
             busy: false,
             jvm_args: String::new(),
             note: None,
@@ -688,6 +692,21 @@ impl App {
                 );
             }
             Msg::DoctorDone(c) => self.doctor = Some(c),
+            Msg::CheckAppUpdate => {
+                let s = self.settings.clone();
+                return Task::perform(
+                    async move {
+                        match service::downloader(&s) {
+                            Ok(dl) => koko_core::update::check(&dl, env!("CARGO_PKG_VERSION"))
+                                .await
+                                .map_err(|e| e.to_string()),
+                            Err(e) => Err(e.to_string()),
+                        }
+                    },
+                    Msg::AppUpdateDone,
+                );
+            }
+            Msg::AppUpdateDone(r) => self.app_update = Some(r),
         }
         Task::none()
     }
@@ -1485,6 +1504,20 @@ impl App {
             label(p, "doctor"),
             btn(p, "run checks", Kind::Quiet, Some(Msg::RunDoctor)),
             checks,
+            label(p, "updates"),
+            btn(
+                p,
+                "check for updates",
+                Kind::Quiet,
+                Some(Msg::CheckAppUpdate)
+            ),
+            match &self.app_update {
+                None => label(p, ""),
+                Some(Ok(r)) if r.newer =>
+                    label(p, format!("new release {} available: {}", r.tag, r.url)),
+                Some(Ok(_)) => label(p, format!("up to date ({})", env!("CARGO_PKG_VERSION"))),
+                Some(Err(e)) => label(p, e.clone()),
+            },
             label(p, format!("data folder: {}", self.layout.root().display())),
             label(
                 p,

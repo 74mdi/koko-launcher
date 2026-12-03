@@ -62,6 +62,8 @@ enum Cmd {
     },
     /// List the Java installs found on this machine.
     Java,
+    /// Check GitHub for a newer release of Koko Launcher itself.
+    Update,
     /// Check a server.
     Ping { address: String },
     /// List the worlds in an instance.
@@ -175,6 +177,15 @@ async fn run(cli: Cli) -> R<()> {
     let settings = Settings::load(&layout.settings_file())?;
     match cli.cmd {
         Cmd::Credits => println!("{CREDITS}"),
+        Cmd::Update => {
+            let r = koko_core::update::check(&downloader(&settings)?, env!("CARGO_PKG_VERSION"))
+                .await?;
+            if r.newer {
+                println!("new release {} available: {}", r.tag, r.url);
+            } else {
+                println!("up to date ({})", env!("CARGO_PKG_VERSION"));
+            }
+        }
         Cmd::Doctor => {
             use koko_core::doctor::Level;
             let checks = koko_core::doctor::run_all(&layout, &downloader(&settings)?).await;

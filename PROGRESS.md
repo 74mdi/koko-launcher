@@ -122,3 +122,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - New "servers" tab: type an address, ping it, see MOTD, version + protocol, players online/max, ping ms, modded flag and a player sample when the server sends one.
 - Tested in the UI under Xvfb against play.hypixel.net: MOTD, protocol 767, 20172/200000 online, 156 ms. Real screenshots captured.
 - Status: tested.
+
+## 2026-12-03 ~02:10 UTC - update checker (tested live)
+- koko_core::update checks the latest GitHub release of the launcher itself and compares versions. New CLI command `koko update` and a "check for updates" button in settings.
+- Tested live: CLI and UI both report "up to date (0.1.1)" against the real latest release. Real screenshot captured.
+- Status: tested.
