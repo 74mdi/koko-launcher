@@ -21,6 +21,7 @@ pub mod java;
 pub mod java_manager;
 pub mod launcher;
 pub mod layout;
+pub mod liteloader;
 pub mod loadouts;
 pub mod localserver;
 pub mod lockfile;

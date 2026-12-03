@@ -278,3 +278,19 @@ async fn a_hostile_hash_cannot_escape_the_store() {
     assert!(d.run(vec![job], None).await.is_err());
     assert!(!dir.path().join("evil").exists());
 }
+
+#[tokio::test]
+async fn a_failed_run_does_not_poison_the_next_one() {
+    let (base, _) = serve(vec![("/ok", b"hello".to_vec())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap().with_attempts(1);
+    let bad = Job::new(format!("{base}/missing"), dir.path().join("a.txt"));
+    assert!(d.run(vec![bad], None).await.is_err());
+    d.run(
+        vec![Job::new(format!("{base}/ok"), dir.path().join("b.txt"))],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"hello");
+}

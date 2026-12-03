@@ -330,9 +330,15 @@ impl Downloader {
             }
         };
         report();
+        // A failure stops this batch only. The shared token stays usable for the next run.
+        let run_dl = {
+            let mut d = self.clone();
+            d.cancel = self.cancel.child_token();
+            d
+        };
         let mut results = stream::iter(jobs)
             .map(|job| {
-                let me = self.clone();
+                let me = run_dl.clone();
                 let bytes = bytes.clone();
                 let report = report.clone();
                 async move {
@@ -349,7 +355,7 @@ impl Downloader {
                     report();
                 }
                 Err(e) => {
-                    self.cancel.cancel();
+                    run_dl.cancel.cancel();
                     outcome = Err(e);
                     break;
                 }
@@ -595,7 +601,8 @@ pub async fn verify_file(
     }
     match hash {
         Some(h) => Ok(hash_file(path, h).await?.eq_ignore_ascii_case(h.expected())),
-        None => Ok(size.is_some()),
+        // Nothing to check against: a finished file (downloads go through a .part first) is kept.
+        None => Ok(size.is_some() || meta.len() > 0),
     }
 }
 

@@ -16,6 +16,8 @@ pub struct Endpoints {
     pub resources: String,
     pub fabric_meta: String,
     pub quilt_meta: String,
+    pub legacy_fabric_meta: String,
+    pub babric_meta: String,
 }
 
 impl Default for Endpoints {
@@ -25,6 +27,8 @@ impl Default for Endpoints {
             resources: "https://resources.download.minecraft.net".to_string(),
             fabric_meta: "https://meta.fabricmc.net/v2".to_string(),
             quilt_meta: "https://meta.quiltmc.org/v3".to_string(),
+            legacy_fabric_meta: "https://meta.legacyfabric.net/v2".to_string(),
+            babric_meta: "https://meta.babric.glass-launcher.net/v2".to_string(),
         }
     }
 }
@@ -134,7 +138,19 @@ impl Installer {
         let base = match kind {
             LoaderKind::Fabric => &self.endpoints.fabric_meta,
             LoaderKind::Quilt => &self.endpoints.quilt_meta,
+            LoaderKind::LegacyFabric => &self.endpoints.legacy_fabric_meta,
+            LoaderKind::Babric => &self.endpoints.babric_meta,
             LoaderKind::Vanilla => return Ok(Vec::new()),
+            LoaderKind::LiteLoader => {
+                let text = self
+                    .dl
+                    .get_text(crate::liteloader::VERSIONS_URL)
+                    .await
+                    .map_err(dl)?;
+                return Ok(crate::liteloader::parse_build(&text, mc)?
+                    .map(|b| vec![(b.version, true)])
+                    .unwrap_or_default());
+            }
             LoaderKind::Forge | LoaderKind::Neoforge => {
                 return crate::forge::versions(&self.dl, kind, mc).await
             }
@@ -152,13 +168,59 @@ impl Installer {
             .collect())
     }
 
+    async fn resolve_liteloader(
+        &self,
+        mc: &str,
+        loader: &Loader,
+        vanilla: VersionJson,
+    ) -> Result<VersionJson, CoreError> {
+        use crate::liteloader as ll;
+        let text = self.dl.get_text(ll::VERSIONS_URL).await.map_err(dl)?;
+        let build = ll::parse_build(&text, mc)?
+            .ok_or_else(|| CoreError::Invalid(format!("LiteLoader has no build for {mc}")))?;
+        if !loader.version.is_empty() && loader.version != build.version {
+            return Err(CoreError::Invalid(format!(
+                "LiteLoader {} is not available for {mc}; the build is {}",
+                loader.version, build.version
+            )));
+        }
+        let jar = self.layout.libraries().join(
+            koko_meta::Library::maven_path(&format!("{}:{}", ll::ARTEFACT, build.version), None)
+                .map_err(meta)?,
+        );
+        if !jar.exists() {
+            let xml = self
+                .dl
+                .get_text(&ll::metadata_url(&build.version))
+                .await
+                .map_err(dl)?;
+            let stem = ll::snapshot_file_stem(&xml, &build.version)
+                .ok_or_else(|| CoreError::Config("bad liteloader snapshot metadata".into()))?;
+            self.dl
+                .run(
+                    vec![Job::new(ll::jar_url(&build.version, &stem), &jar)],
+                    None,
+                )
+                .await
+                .map_err(dl)?;
+        }
+        let args = vanilla.minecraft_arguments.clone().ok_or_else(|| {
+            CoreError::Invalid("LiteLoader needs a Minecraft version up to 1.12.2".into())
+        })?;
+        let profile = ll::profile(&build, mc, &args)?;
+        Ok(profile.merged_over(vanilla))
+    }
+
     /// The version to launch: vanilla, or the loader profile merged over vanilla.
     pub async fn resolve(&self, mc: &str, loader: &Loader) -> Result<VersionJson, CoreError> {
         let vanilla = self.vanilla(mc).await?;
         let base = match loader.kind {
             LoaderKind::Vanilla => return Ok(vanilla),
+            LoaderKind::LiteLoader => return self.resolve_liteloader(mc, loader, vanilla).await,
             LoaderKind::Fabric => &self.endpoints.fabric_meta,
             LoaderKind::Quilt => &self.endpoints.quilt_meta,
+            LoaderKind::LegacyFabric => &self.endpoints.legacy_fabric_meta,
+            LoaderKind::Babric => &self.endpoints.babric_meta,
             LoaderKind::Forge | LoaderKind::Neoforge => {
                 if loader.version.is_empty() {
                     return Err(CoreError::Invalid("pick a loader version".into()));

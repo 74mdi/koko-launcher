@@ -34,7 +34,7 @@ pub fn sha1_of(p: &Path) -> Result<String, CoreError> {
 
 /// Dry run: the enabled mods that have a newer version for this instance's loader and game version.
 pub async fn plan(inst: &Instance, mr: &Modrinth) -> Result<Vec<Update>, CoreError> {
-    let loader = inst.config.loader.kind.label().to_lowercase();
+    let loader = inst.config.loader.kind.modrinth_slug();
     let local: Vec<_> = mods::list(&inst.mods_dir())
         .into_iter()
         .filter(|m| m.enabled)

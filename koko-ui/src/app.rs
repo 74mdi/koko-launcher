@@ -120,12 +120,15 @@ impl fmt::Display for LoaderChoice {
     }
 }
 
-const LOADERS: [LoaderChoice; 5] = [
+const LOADERS: [LoaderChoice; 8] = [
     LoaderChoice(LoaderKind::Vanilla),
     LoaderChoice(LoaderKind::Fabric),
     LoaderChoice(LoaderKind::Quilt),
     LoaderChoice(LoaderKind::Forge),
     LoaderChoice(LoaderKind::Neoforge),
+    LoaderChoice(LoaderKind::LegacyFabric),
+    LoaderChoice(LoaderKind::Babric),
+    LoaderChoice(LoaderKind::LiteLoader),
 ];
 
 #[derive(Debug, Clone)]
@@ -1311,7 +1314,7 @@ impl App {
                 let dl = service::downloader(&s)?;
                 let pt = kind.project_type();
                 let l = (loader != LoaderKind::Vanilla && kind != BrowseKind::Shaders)
-                    .then(|| loader.label().to_lowercase());
+                    .then(|| loader.modrinth_slug());
                 Modrinth::new(dl)
                     .search(&q, pt, l.as_deref(), Some(&mc), 0, 20)
                     .await
@@ -1486,7 +1489,7 @@ impl App {
                 Task::perform(
                     async move {
                         let dl = service::downloader(&s)?;
-                        let loader = i.config.loader.kind.label().to_lowercase();
+                        let loader = i.config.loader.kind.modrinth_slug();
                         let plan = Modrinth::new(dl.clone())
                             .plan_install(
                                 &hit.slug,

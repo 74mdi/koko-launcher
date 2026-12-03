@@ -17,9 +17,25 @@ pub enum LoaderKind {
     Quilt,
     Forge,
     Neoforge,
+    /// Fabric for Minecraft 1.3 to 1.13 (Legacy Fabric project).
+    LegacyFabric,
+    /// Fabric for Beta 1.7.3 (Babric project).
+    Babric,
+    /// LiteLoader, Minecraft 1.5.2 to 1.12.2 (tweaker over launchwrapper).
+    LiteLoader,
 }
 
 impl LoaderKind {
+    /// The loader name Modrinth filters by. Legacy Fabric and Babric mods are listed under
+    /// `fabric` there (not verified against every project).
+    pub fn modrinth_slug(self) -> String {
+        match self {
+            LoaderKind::LegacyFabric | LoaderKind::Babric => "fabric".into(),
+            LoaderKind::LiteLoader => "liteloader".into(),
+            k => k.label().to_lowercase(),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             LoaderKind::Vanilla => "Vanilla",
@@ -27,6 +43,9 @@ impl LoaderKind {
             LoaderKind::Quilt => "Quilt",
             LoaderKind::Forge => "Forge",
             LoaderKind::Neoforge => "NeoForge",
+            LoaderKind::LegacyFabric => "Legacy Fabric",
+            LoaderKind::Babric => "Babric",
+            LoaderKind::LiteLoader => "LiteLoader",
         }
     }
 }

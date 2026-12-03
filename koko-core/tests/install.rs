@@ -65,6 +65,8 @@ async fn installs_a_modern_version_with_fabric() {
         resources: format!("{b}/res"),
         fabric_meta: format!("{b}/fabric"),
         quilt_meta: format!("{b}/quilt"),
+        legacy_fabric_meta: format!("{b}/legacy"),
+        babric_meta: format!("{b}/babric"),
     };
 
     let versions = inst

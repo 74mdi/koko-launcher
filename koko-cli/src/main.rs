@@ -681,6 +681,9 @@ fn loader_kind(s: &str) -> R<LoaderKind> {
         "quilt" => LoaderKind::Quilt,
         "forge" => LoaderKind::Forge,
         "neoforge" => LoaderKind::Neoforge,
+        "legacy-fabric" | "legacyfabric" => LoaderKind::LegacyFabric,
+        "babric" => LoaderKind::Babric,
+        "liteloader" => LoaderKind::LiteLoader,
         other => return Err(format!("unknown loader {other}").into()),
     })
 }
@@ -1976,7 +1979,7 @@ async fn add_modrinth(
     let inst = find(layout, instance)?;
     let loader = match inst.config.loader.kind {
         LoaderKind::Vanilla => return Err("this instance has no mod loader".into()),
-        k => k.label().to_lowercase(),
+        k => k.modrinth_slug(),
     };
     let have: std::collections::BTreeSet<String> = Default::default();
     let dl = downloader(settings)?;

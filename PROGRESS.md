@@ -443,3 +443,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Preset table (8 presets), `koko jvm-preset list|apply`, `launch --print-command --json`, warnings for Java/RAM mismatch.
 - Tested: unit tests for presets and warnings. Tested for real locally: `launch --print-command --json` on 1.20.4 with a signed-out profile. Not tested: ZGC/Shenandoah on real JVMs.
 - GUI picker not done.
+
+## Java 3: legacy loaders
+- Legacy Fabric, Babric, LiteLoader, old Forge (1.7.10 verified to resolve); auto Java 8 via the vanilla javaVersion.
+- Downloader no longer poisons itself after a failed batch (unit test). Hashless existing files are kept, not refetched.
+- Tested: unit tests, real downloads and command build for each loader. Not tested: actually starting any of them. NeoForge snapshots not done.

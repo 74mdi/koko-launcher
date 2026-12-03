@@ -101,6 +101,17 @@ pub fn installer_url(kind: LoaderKind, mc: &str, version: &str) -> String {
     }
 }
 
+/// Old Forge builds (1.7.x to 1.10) were published with the Minecraft version added again at the
+/// end of the version, e.g. `1.7.10-10.13.4.1614-1.7.10`. Newest-style URL first, old style second.
+pub fn installer_url_candidates(kind: LoaderKind, mc: &str, version: &str) -> Vec<String> {
+    let mut out = vec![installer_url(kind, mc, version)];
+    if kind == LoaderKind::Forge {
+        let v = format!("{version}-{mc}");
+        out.push(installer_url(kind, mc, &v));
+    }
+    out
+}
+
 /// The folder name the installer wrote under `versions/`, if any.
 pub fn find_profile(layout: &Layout, kind: LoaderKind, version: &str) -> Option<String> {
     let want = if kind == LoaderKind::Neoforge {
@@ -130,15 +141,30 @@ pub async fn ensure_installed(
     if let Some(id) = find_profile(layout, kind, version) {
         return Ok(id);
     }
-    let url = installer_url(kind, mc, version);
-    let jar: PathBuf = layout
-        .cache()
-        .join("installers")
-        .join(url.rsplit('/').next().unwrap_or("installer.jar"));
-    dl.run(vec![Job::new(&url, &jar)], None)
-        .await
-        .map_err(dl_err)?;
+    let mut jar: PathBuf = PathBuf::new();
+    let mut last_err = None;
+    for url in installer_url_candidates(kind, mc, version) {
+        jar = layout
+            .cache()
+            .join("installers")
+            .join(url.rsplit('/').next().unwrap_or("installer.jar"));
+        match dl.run(vec![Job::new(&url, &jar)], None).await {
+            Ok(_) => {
+                last_err = None;
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    if let Some(e) = last_err {
+        return Err(dl_err(e));
+    }
 
+    // Installers for Forge 1.7 to 1.11 cannot run headless; their install_profile.json already holds
+    // the version json, so write that and let the launcher fetch the libraries.
+    if let Some(id) = install_old_profile(layout, &jar)? {
+        return Ok(id);
+    }
     let found = java::detect(layout).await;
     let java = match java::pick(&found, 17) {
         Some(j) => j.clone(),
@@ -154,6 +180,84 @@ pub async fn ensure_installed(
     find_profile(layout, kind, version).ok_or_else(|| {
         CoreError::Invalid("the installer finished but wrote no version profile".into())
     })
+}
+
+/// Old-style installer: take `versionInfo` from install_profile.json as the version json.
+/// Returns None when the installer is the new style (no `versionInfo`).
+fn install_old_profile(layout: &Layout, jar: &Path) -> Result<Option<String>, CoreError> {
+    let text = match read_zip_text(jar, "install_profile.json") {
+        Some(t) => t,
+        None => return Ok(None),
+    };
+    // The Forge jar itself is inside the installer, not on a server.
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        let inst = &v["install"];
+        if let (Some(coord), Some(file)) = (inst["path"].as_str(), inst["filePath"].as_str()) {
+            if let Some(rel) = maven_rel_path(coord) {
+                let dest = layout.libraries().join(rel);
+                if !dest.exists() {
+                    if let Some(bytes) = read_zip_bytes(jar, file) {
+                        if let Some(parent) = dest.parent() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                        std::fs::write(dest, bytes)?;
+                    }
+                }
+            }
+        }
+    }
+    old_profile_version(&text, |id, json| {
+        let path = layout.version_json(id);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, json)?;
+        Ok(())
+    })
+}
+
+/// Pure part of [`install_old_profile`]: find `versionInfo`, hand its id and json to `write`.
+pub fn old_profile_version(
+    profile_json: &str,
+    write: impl FnOnce(&str, &str) -> Result<(), CoreError>,
+) -> Result<Option<String>, CoreError> {
+    let v: serde_json::Value =
+        serde_json::from_str(profile_json).map_err(|e| CoreError::Config(e.to_string()))?;
+    let Some(info) = v.get("versionInfo") else {
+        return Ok(None);
+    };
+    let id = info
+        .get("id")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| CoreError::Invalid("install_profile.json has no version id".into()))?
+        .to_string();
+    write(&id, &info.to_string())?;
+    Ok(Some(id))
+}
+
+/// `group:artifact:version` as `group/artifact/version/artifact-version.jar`.
+pub fn maven_rel_path(coord: &str) -> Option<String> {
+    let mut p = coord.split(':');
+    let (g, a, v) = (p.next()?, p.next()?, p.next()?);
+    Some(format!("{}/{a}/{v}/{a}-{v}.jar", g.replace('.', "/")))
+}
+
+fn read_zip_bytes(jar: &Path, name: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
+    let mut f = z.by_name(name).ok()?;
+    let mut out = Vec::new();
+    f.read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+fn read_zip_text(jar: &Path, name: &str) -> Option<String> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
+    let mut f = z.by_name(name).ok()?;
+    let mut out = String::new();
+    f.read_to_string(&mut out).ok()?;
+    Some(out)
 }
 
 async fn run_installer(java: &Path, jar: &Path, target: &Path) -> Result<(), CoreError> {
@@ -181,6 +285,43 @@ async fn run_installer(java: &Path, jar: &Path, target: &Path) -> Result<(), Cor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_installer_profile_gives_the_version_json() {
+        let json = r#"{"install":{},"versionInfo":{"id":"1.7.10-Forge10.13.4.1614-1.7.10","libraries":[]}}"#;
+        let mut got = None;
+        let id = old_profile_version(json, |i, j| {
+            got = Some((i.to_string(), j.to_string()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(id.as_deref(), Some("1.7.10-Forge10.13.4.1614-1.7.10"));
+        assert!(got.unwrap().1.contains("libraries"));
+        assert_eq!(
+            old_profile_version(r#"{"data":{}}"#, |_, _| Ok(())).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn maven_paths() {
+        assert_eq!(
+            maven_rel_path("net.minecraftforge:forge:1.7.10-10.13.4.1614-1.7.10").unwrap(),
+            "net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10.jar"
+        );
+        assert!(maven_rel_path("nope").is_none());
+    }
+
+    #[test]
+    fn old_forge_has_a_second_installer_url() {
+        let c = installer_url_candidates(LoaderKind::Forge, "1.7.10", "10.13.4.1614");
+        assert_eq!(c.len(), 2);
+        assert!(c[1].ends_with("forge-1.7.10-10.13.4.1614-1.7.10-installer.jar"));
+        assert_eq!(
+            installer_url_candidates(LoaderKind::Neoforge, "1.21.4", "21.4.1").len(),
+            1
+        );
+    }
 
     #[test]
     fn neoforge_prefix_follows_the_mc_version() {
