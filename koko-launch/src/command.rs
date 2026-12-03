@@ -118,7 +118,9 @@ pub fn build(spec: &LaunchSpec, host: &Env) -> Result<LaunchCommand, LaunchError
     );
     let quick = spec.join_server.is_some();
     env = env
-        .with_feature("has_quick_plays_support", true)
+        // quickPlayPath is only for the official launcher's log; we never fill it, so leave it out
+        // instead of passing the literal "${quickPlayPath}". Joining uses quickPlayMultiplayer.
+        .with_feature("has_quick_plays_support", false)
         .with_feature("is_quick_play_multiplayer", quick);
 
     let cp = spec
@@ -320,6 +322,7 @@ mod tests {
         let j = c.args.join(" ");
         assert!(j.contains("--width 1280 --height 720"));
         assert!(j.contains("--quickPlayMultiplayer play.example.org:25570"));
+        assert!(!j.contains("quickPlayPath"));
         assert!(j.contains("-Dlog4j.configurationFile=/cfg/c.xml"));
     }
 
