@@ -112,3 +112,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Unit tests for both. Workspace tests pass (61), clippy clean.
 - Tested live: `koko doctor` reports 475.0 GiB free and warns on a planted broken.jar; UI doctor lists both new checks. Real screenshot captured.
 - Status: tested.
+
+## 2026-12-03 ~02:04 UTC - java picker in options (tested)
+- The options tab now has a java pick list: "automatic" plus every detected install (version, path, system/managed), loaded once when the tab first opens. Saving writes java_path to instance.cfg.
+- Tested in the UI under Xvfb: detected 11.0.30 /usr/bin/java (system), selected it, saved, confirmed `java_path = "/usr/bin/java"` in instance.cfg. Real screenshots captured.
+- Status: tested.

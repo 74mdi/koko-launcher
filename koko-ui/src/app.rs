@@ -57,6 +57,19 @@ enum Tab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LoaderChoice(LoaderKind);
 
+/// A java choice for the options pick list. Empty path means automatic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct JavaChoice {
+    label: String,
+    path: String,
+}
+
+impl std::fmt::Display for JavaChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 impl fmt::Display for LoaderChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.0.label())
@@ -113,6 +126,8 @@ enum Msg {
     Installed(Result<Vec<String>, String>),
     MaxMem(String),
     JvmArgs(String),
+    JavasFound(Vec<koko_core::java::JavaInstall>),
+    JavaPick(JavaChoice),
     SaveOptions,
     SetClientId(String),
     SaveSettings,
@@ -158,6 +173,8 @@ struct App {
     // options
     max_mem: String,
     jvm_args: String,
+    javas: Vec<koko_core::java::JavaInstall>,
+    java_choice: Option<JavaChoice>,
     client_id: String,
     cf_key: String,
     doctor: Option<Vec<koko_core::doctor::Check>>,
@@ -194,6 +211,8 @@ impl App {
             client_id: settings.ms_client_id.clone(),
             cf_key: settings.curseforge_api_key.clone(),
             doctor: None,
+            javas: Vec::new(),
+            java_choice: None,
             max_mem: settings.default_max_mem_mb.to_string(),
             layout,
             settings,
@@ -243,6 +262,40 @@ impl App {
                 warning: c.warn,
                 danger: c.danger,
             },
+        )
+    }
+
+    fn java_choices(&self) -> Vec<JavaChoice> {
+        let mut out = vec![JavaChoice {
+            label: "automatic".into(),
+            path: String::new(),
+        }];
+        out.extend(self.javas.iter().map(|j| JavaChoice {
+            label: format!(
+                "{} {} ({})",
+                j.version,
+                j.path.display(),
+                if j.managed { "managed" } else { "system" }
+            ),
+            path: j.path.to_string_lossy().into_owned(),
+        }));
+        out
+    }
+
+    fn current_java_choice(&self) -> Option<JavaChoice> {
+        let saved = self.current().map(|i| i.config.java_path.clone())?;
+        Some(
+            self.java_choices()
+                .into_iter()
+                .find(|c| c.path == saved)
+                .unwrap_or(JavaChoice {
+                    label: if saved.is_empty() {
+                        "automatic".into()
+                    } else {
+                        saved.clone()
+                    },
+                    path: saved,
+                }),
         )
     }
 
@@ -302,6 +355,7 @@ impl App {
                 self.mods = mods;
                 self.max_mem = mem.to_string();
                 self.jvm_args = args;
+                self.java_choice = self.current_java_choice();
             }
             None => self.mods.clear(),
         }
@@ -325,6 +379,13 @@ impl App {
                 }
                 if t == Tab::Logs {
                     self.reload_logs();
+                }
+                if t == Tab::Options && self.javas.is_empty() {
+                    let layout = self.layout.clone();
+                    return Task::perform(
+                        async move { koko_core::java::detect(&layout).await },
+                        Msg::JavasFound,
+                    );
                 }
             }
             Msg::LogsRefresh => self.reload_logs(),
@@ -548,6 +609,11 @@ impl App {
             }
             Msg::MaxMem(s) => self.max_mem = s,
             Msg::JvmArgs(s) => self.jvm_args = s,
+            Msg::JavasFound(found) => {
+                self.javas = found;
+                self.java_choice = self.current_java_choice();
+            }
+            Msg::JavaPick(c) => self.java_choice = Some(c),
             Msg::SaveOptions => {
                 if let Some(idx) = self.selected {
                     if let Some(i) = self.instances.get_mut(idx) {
@@ -555,6 +621,9 @@ impl App {
                             i.config.max_mem_mb = Some(mb.clamp(256, 65536));
                         }
                         i.config.jvm_args = launcher::split_args(&self.jvm_args);
+                        if let Some(c) = &self.java_choice {
+                            i.config.java_path = c.path.clone();
+                        }
                         self.note = Some(match i.save() {
                             Ok(()) => "saved".to_string(),
                             Err(e) => e.to_string(),
@@ -1245,6 +1314,8 @@ impl App {
 
     fn options_view(&self, p: &'static Palette) -> Element<'_, Msg> {
         column![
+            label(p, "java"),
+            pick_list(self.java_choices(), self.java_choice.clone(), Msg::JavaPick),
             label(p, "max memory (MB)"),
             field(p, "4096", &self.max_mem, Msg::MaxMem),
             label(p, "extra java arguments"),
