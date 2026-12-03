@@ -68,3 +68,10 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 ## Site
 
 - `web/` is a SvelteKit static site (home, download, docs). Tested: `npm run build` and a headless Chrome screenshot of the home page. Not deployed anywhere yet. Tokens are copied from design/generated with `npm run sync-design`.
+
+## Release candidates
+
+- rc.1: full matrix built. Artifacts showed the Linux binary needed a newer glibc than 22.04.
+- rc.2: Linux job moved to ubuntu-22.04. Flatpak build failed (appstream-compose missing in that runner's sandbox).
+- rc.3: all jobs and publish green. Verified by downloading: SHA256SUMS match for tar.gz, deb, rpm, AppImage; the tarball CLI and the AppImage run on Ubuntu 22.04 (glibc 2.35); the AppImage window ran 6 s under Xvfb without crashing.
+- Still never installed or run on real systems: rpm, flatpak, NSIS installer, Windows zip, macOS dmg and app. The deb was inspected (control file) but not installed.
