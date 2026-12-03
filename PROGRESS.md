@@ -395,3 +395,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Ctrl+K opens a palette: fuzzy search over launch/stop, new instance, open instance, tabs, pages, theme, folder, doctor, update check. Up/Down move, Enter runs, Esc closes. Ctrl+1/2/3 switch page, Ctrl+N new instance, Ctrl+Enter launch. Ranking is unit tested (koko-ui/src/palette.rs).
 - TESTED FOR REAL in Xvfb with xdotool: palette opens, filters "set" with "Go to Settings" first, Down moves the selection, Esc closes, Ctrl+3 opens Settings. Screenshots: /downloads/palette-down.png, key-ctrl3.png. (Xvfb software rendering shows each frame one event late, so screenshots were taken after a mouse move.)
 - NOT done: palette items for mods/world actions, accessibility audit (screen reader labels), Tab-order check, tray, notifications, a CLI twin (the palette runs actions that all already exist as CLI commands).
+
+## Phase 2: distribution manifests (first pass)
+- `scripts/gen-manifests.sh` (winget, Scoop, Homebrew cask) with real hashes from a release, plus `flake.nix`. Hash output checked against a real download of the v0.1.9 zip. NOT linted or installed with winget/scoop/brew, flake NOT built (no Nix here), nothing submitted anywhere. See docs/packaging.md. AppImage update info and a Flathub submission are not done.
