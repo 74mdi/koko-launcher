@@ -31,6 +31,11 @@ pub struct Settings {
     pub high_contrast: bool,
     /// Fullscreen, large-type mode for TVs and handhelds like the Steam Deck.
     pub deck_mode: bool,
+    /// Show the running game in Discord status while an instance plays.
+    pub discord_presence: bool,
+    /// Discord application id from discord.com/developers (free to create).
+    /// Empty turns Discord status off; Koko has no id of its own yet.
+    pub discord_app_id: String,
 }
 
 impl Default for Settings {
@@ -54,6 +59,8 @@ impl Default for Settings {
             reduce_motion: false,
             high_contrast: false,
             deck_mode: false,
+            discord_presence: true,
+            discord_app_id: String::new(),
         }
     }
 }

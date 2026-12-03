@@ -3,7 +3,7 @@ use crate::icons::{icon, BACK, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
 use crate::style::{button_style, field_style, fill, panel, Kind};
 use iced::widget::{
     button, column, container, image, pick_list, progress_bar, row, scrollable, space, text,
-    text_input, Column,
+    text_input, toggler, Column,
 };
 use iced::{Element, Fill, Font, Length, Size, Task};
 use koko_core::accounts::Accounts;
@@ -194,6 +194,8 @@ enum Msg {
     SetClientId(String),
     SaveSettings,
     SetCfKey(String),
+    SetDiscordId(String),
+    ToggleDiscord(bool),
     RunDoctor,
     DoctorDone(Vec<koko_core::doctor::Check>),
     CheckAppUpdate,
@@ -258,6 +260,8 @@ struct App {
     account: Option<String>,
     login: Option<DeviceCode>,
     offline_name: String,
+    discord_id: String,
+    presence: Option<std::sync::mpsc::Sender<crate::presence::Cmd>>,
     // mods
     mods: Vec<LocalMod>,
     query: String,
@@ -303,6 +307,7 @@ impl App {
         let layout = Layout::new(koko_platform::data_dir());
         koko_download::set_activity_log(layout.root().join("activity.log"));
         let mut settings = Settings::load(&layout.settings_file()).unwrap_or_default();
+        let discord_id = settings.discord_app_id.clone();
         if std::env::var_os("KOKO_DECK").is_some() {
             settings.deck_mode = true;
         }
@@ -359,6 +364,8 @@ impl App {
             account,
             login: None,
             offline_name: String::new(),
+            discord_id,
+            presence: None,
             mods: Vec::new(),
             query: String::new(),
             browse_kind: BrowseKind::Mods,
@@ -707,6 +714,9 @@ impl App {
                 }
             }
             Msg::GameExit(code) => {
+                if let Some(tx) = &self.presence {
+                    let _ = tx.send(crate::presence::Cmd::Stop);
+                }
                 self.running = false;
                 self.progress = None;
                 self.log.push(format!("game exited with {code:?}"));
@@ -718,6 +728,9 @@ impl App {
                 self.refresh_inst_icons();
             }
             Msg::LaunchFailed(e) => {
+                if let Some(tx) = &self.presence {
+                    let _ = tx.send(crate::presence::Cmd::Stop);
+                }
                 self.running = false;
                 self.progress = None;
                 self.note = Some(e);
@@ -967,6 +980,16 @@ impl App {
                 self.note = Some("saved".into());
             }
             Msg::SetCfKey(k) => self.cf_key = k,
+            Msg::SetDiscordId(v) => self.discord_id = v,
+            Msg::ToggleDiscord(on) => {
+                self.settings.discord_presence = on;
+                if !on {
+                    if let Some(tx) = self.presence.take() {
+                        let _ = tx.send(crate::presence::Cmd::Stop);
+                    }
+                }
+                self.save_settings();
+            }
             Msg::RunDoctor => {
                 let layout = self.layout.clone();
                 let s = self.settings.clone();
@@ -1297,6 +1320,13 @@ impl App {
         self.running = true;
         self.log.clear();
         self.note = None;
+        if self.settings.discord_presence {
+            let tx = self.presence.get_or_insert_with(crate::presence::spawn);
+            let _ = tx.send(crate::presence::Cmd::Start {
+                app_id: self.settings.discord_app_id.clone(),
+                instance: inst.config.name.clone(),
+            });
+        }
         let (layout, settings, stop) = (
             self.layout.clone(),
             self.settings.clone(),
@@ -2385,6 +2415,15 @@ impl App {
                 "CurseForge API key (optional, enables CurseForge in the CLI)"
             ),
             field(p, "api key", &self.cf_key, Msg::SetCfKey).secure(true),
+            toggler(self.settings.discord_presence)
+                .label("Discord game status while playing")
+                .on_toggle(Msg::ToggleDiscord)
+                .text_size(design::TEXT_BASE),
+            label(
+                p,
+                "Discord application id (free at discord.com/developers; needed for the status)"
+            ),
+            field(p, "application id", &self.discord_id, Msg::SetDiscordId),
             btn(p, "save", Kind::Primary, Some(Msg::SaveSettings)),
             label(p, "doctor"),
             btn(p, "run checks", Kind::Quiet, Some(Msg::RunDoctor)),

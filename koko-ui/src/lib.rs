@@ -1,6 +1,7 @@
 //! The Koko Launcher window. Backend work lives in koko-core; this crate only draws and wires.
 mod app;
 mod icons;
+mod presence;
 mod readme;
 mod style;
 
