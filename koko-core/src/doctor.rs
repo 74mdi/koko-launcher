@@ -484,6 +484,117 @@ pub fn bedrock_extra(layout: &Layout) -> Vec<Check> {
     out
 }
 
+/// Replace secret-looking string values in a JSON value, in place and recursively.
+/// A key counts as secret when it contains token, secret, password, key, client_id or auth.
+pub fn redact_secrets(v: &mut serde_json::Value) {
+    const SECRET: [&str; 6] = ["token", "secret", "password", "key", "client_id", "auth"];
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, val) in map.iter_mut() {
+                let lk = k.to_ascii_lowercase();
+                let secret = SECRET.iter().any(|s| lk.contains(s));
+                match val {
+                    serde_json::Value::String(s) if secret && !s.is_empty() => {
+                        *s = "<redacted>".to_string();
+                    }
+                    other => redact_secrets(other),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(redact_secrets),
+        _ => {}
+    }
+}
+
+/// Remove `user:password@` from a URL, keeping the scheme and host.
+pub fn scrub_url_credentials(url: &str) -> String {
+    if let Some((scheme, rest)) = url.split_once("://") {
+        if let Some((_creds, host)) = rest.split_once('@') {
+            return format!("{scheme}://<redacted>@{host}");
+        }
+    }
+    url.to_string()
+}
+
+/// Write a local diagnostics bundle: the doctor results, system info, the settings
+/// with secrets removed and the instance list, as a zip in `<data>/doctor`.
+/// Local only - Koko sends nothing anywhere. Accounts, tokens and logs are never included.
+pub fn bundle(
+    layout: &Layout,
+    settings: &crate::settings::Settings,
+    checks: &[Check],
+) -> Result<std::path::PathBuf, crate::CoreError> {
+    use std::io::Write;
+    let dir = layout.root().join("doctor");
+    fs::create_dir_all(&dir)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("koko-doctor-{stamp}.zip"));
+    let mut z = zip::ZipWriter::new(fs::File::create(&path)?);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut put = |name: &str, body: &str| -> Result<(), crate::CoreError> {
+        z.start_file(name, opts)
+            .map_err(|e| crate::CoreError::Invalid(e.to_string()))?;
+        z.write_all(body.as_bytes())?;
+        Ok(())
+    };
+
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let mut doc = String::new();
+    for c in checks {
+        let level = match c.level {
+            Level::Ok => "ok  ",
+            Level::Warn => "warn",
+            Level::Fail => "FAIL",
+        };
+        doc.push_str(&format!("{level}  {}: {}\n", c.name, c.detail));
+        if !c.fix.is_empty() {
+            doc.push_str(&format!("  fix: {}\n", c.fix));
+        }
+    }
+    put("doctor.txt", &crate::export::redact(&doc, &home))?;
+
+    let sys = format!(
+        "koko {}\nos: {} {}\ndata: {}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        layout.root().display()
+    );
+    put("system.txt", &crate::export::redact(&sys, &home))?;
+
+    let mut scrubbed = settings.clone();
+    scrubbed.proxy = scrub_url_credentials(&scrubbed.proxy);
+    let mut sj =
+        serde_json::to_value(&scrubbed).map_err(|e| crate::CoreError::Config(e.to_string()))?;
+    redact_secrets(&mut sj);
+    put(
+        "settings.json",
+        &serde_json::to_string_pretty(&sj).map_err(|e| crate::CoreError::Config(e.to_string()))?,
+    )?;
+
+    let mut list = String::new();
+    for r in Instance::list(&layout.instances()) {
+        match r {
+            Ok(i) => list.push_str(&format!(
+                "{}  {}  {}  {:?}  {:?}\n",
+                i.id, i.config.name, i.config.mc_version, i.config.edition, i.config.loader
+            )),
+            Err(e) => list.push_str(&format!("unreadable: {e}\n")),
+        }
+    }
+    put("instances.txt", &list)?;
+
+    z.finish()
+        .map_err(|e| crate::CoreError::Invalid(e.to_string()))?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,5 +677,72 @@ mod tests {
             assert_eq!(display_from(Some("wayland-0"), None).level, Level::Warn);
             assert_eq!(display_from(Some("wayland-0"), Some(":0")).level, Level::Ok);
         }
+    }
+    #[test]
+    fn redact_secrets_hides_keys_and_keeps_plain_values() {
+        let mut v = serde_json::json!({
+            "theme": "dark",
+            "curseforge_api_key": "abc123",
+            "ms_client_id": "def456",
+            "empty_key": "",
+            "nested": { "access_token": "tok", "count": 3 }
+        });
+        redact_secrets(&mut v);
+        assert_eq!(v["theme"], "dark");
+        assert_eq!(v["curseforge_api_key"], "<redacted>");
+        assert_eq!(v["ms_client_id"], "<redacted>");
+        assert_eq!(v["empty_key"], "");
+        assert_eq!(v["nested"]["access_token"], "<redacted>");
+        assert_eq!(v["nested"]["count"], 3);
+    }
+
+    #[test]
+    fn scrub_url_credentials_keeps_scheme_and_host() {
+        assert_eq!(
+            scrub_url_credentials("http://user:pass@localhost:8080"),
+            "http://<redacted>@localhost:8080"
+        );
+        assert_eq!(
+            scrub_url_credentials("socks5://localhost:1080"),
+            "socks5://localhost:1080"
+        );
+        assert_eq!(scrub_url_credentials("no-scheme"), "no-scheme");
+    }
+
+    #[test]
+    fn bundle_writes_a_zip_without_secrets() {
+        let t = tempfile::tempdir().unwrap();
+        let layout = Layout::new(t.path().to_path_buf());
+        let settings = crate::settings::Settings {
+            curseforge_api_key: "supersecret".into(),
+            proxy: "http://user:pass@proxy.local:3128".into(),
+            ..Default::default()
+        };
+        let checks = vec![check("data folder", Level::Ok, "/tmp/x", "")];
+        let path = bundle(&layout, &settings, &checks).unwrap();
+        let mut z = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let mut names: Vec<String> = (0..z.len())
+            .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["doctor.txt", "instances.txt", "settings.json", "system.txt"]
+        );
+        let mut body = String::new();
+        use std::io::Read;
+        z.by_name("settings.json")
+            .unwrap()
+            .read_to_string(&mut body)
+            .unwrap();
+        assert!(!body.contains("supersecret"));
+        assert!(!body.contains("user:pass"));
+        assert!(body.contains("<redacted>"));
+        let mut doc = String::new();
+        z.by_name("doctor.txt")
+            .unwrap()
+            .read_to_string(&mut doc)
+            .unwrap();
+        assert!(doc.contains("data folder"));
     }
 }

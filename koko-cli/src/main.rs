@@ -331,7 +331,11 @@ enum Cmd {
     /// Show who made this and what it is based on.
     Credits,
     /// Check the data folder, instances, Java and network, and say how to fix what is wrong.
-    Doctor,
+    Doctor {
+        /// Also write a local diagnostics bundle (zip in <data>/doctor) with secrets removed. Nothing is sent anywhere.
+        #[arg(long)]
+        bundle: bool,
+    },
     /// List instances.
     List,
     /// List Minecraft versions.
@@ -929,7 +933,7 @@ async fn run(cli: Cli) -> R<()> {
         Cmd::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "koko", &mut std::io::stdout());
         }
-        Cmd::Doctor => {
+        Cmd::Doctor { bundle } => {
             if koko_platform::is_portable() {
                 println!(
                     "info  portable       data lives in {}",
@@ -952,6 +956,13 @@ async fn run(cli: Cli) -> R<()> {
                 if !c.fix.is_empty() {
                     println!("      fix: {}", c.fix);
                 }
+            }
+            if bundle {
+                let path = koko_core::doctor::bundle(&layout, &settings, &checks)?;
+                println!(
+                    "bundle written to {} (local only, secrets removed)",
+                    path.display()
+                );
             }
             if failed {
                 std::process::exit(1);
