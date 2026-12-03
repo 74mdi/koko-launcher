@@ -9,7 +9,7 @@ macro_rules! icons {
 }
 
 icons! {
-    PLUS => "plus", SEARCH => "search", SETTINGS => "settings", REFRESH => "refresh", SUN => "sun", MOON => "moon",
+    PLUS => "plus", SEARCH => "search", SETTINGS => "settings", REFRESH => "refresh", SUN => "sun", MOON => "moon", BACK => "back",
 }
 
 /// A square icon of `size` logical pixels tinted with `color`.

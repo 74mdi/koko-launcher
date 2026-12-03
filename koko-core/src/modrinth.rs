@@ -28,6 +28,26 @@ pub struct Hit {
     pub project_type: String,
 }
 
+/// A project page: the short description plus the long readme `body` (markdown).
+#[derive(Debug, Clone, Deserialize)]
+pub struct Project {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub downloads: u64,
+    #[serde(default)]
+    pub followers: u64,
+    #[serde(default)]
+    pub source_url: Option<String>,
+    #[serde(default)]
+    pub issues_url: Option<String>,
+    #[serde(default)]
+    pub wiki_url: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SearchResult {
     pub hits: Vec<Hit>,
@@ -191,6 +211,11 @@ impl Modrinth {
 
     async fn version_by_id(&self, id: &str) -> Result<Version, CoreError> {
         self.get(&format!("/version/{}", urlenc(id))).await
+    }
+
+    /// Full project page: description plus the long readme body.
+    pub async fn project(&self, id_or_slug: &str) -> Result<Project, CoreError> {
+        self.get(&format!("/project/{}", urlenc(id_or_slug))).await
     }
 
     /// Everything needed to install `project`: its newest matching release plus required dependencies, recursively.

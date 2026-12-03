@@ -1,11 +1,11 @@
 use crate::design::{self, palette, Palette, Theme as DTheme};
-use crate::icons::{icon, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
+use crate::icons::{icon, BACK, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
 use crate::style::{button_style, field_style, fill, panel, Kind};
 use iced::widget::{
-    button, column, container, pick_list, progress_bar, row, scrollable, space, text, text_input,
-    Column,
+    button, column, container, image, pick_list, progress_bar, row, scrollable, space, text,
+    text_input, Column,
 };
-use iced::{Element, Fill, Font, Size, Task};
+use iced::{Element, Fill, Font, Length, Size, Task};
 use koko_core::accounts::Accounts;
 use koko_core::auth::DeviceCode;
 use koko_core::instance::{Instance, LoaderKind};
@@ -15,7 +15,7 @@ use koko_core::settings::Settings;
 use koko_core::{launcher, service, Layout};
 use koko_launch::Event;
 use koko_platform::Keychain;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -150,6 +150,10 @@ enum Msg {
     SearchInput(String),
     SearchRun,
     SearchDone(Result<Vec<Hit>, String>),
+    IconsDone(Vec<(String, Vec<u8>)>),
+    ShowDetails(Hit),
+    DetailsBody(Result<String, String>),
+    CloseDetails,
     Install(String),
     Installed(Result<Vec<String>, String>),
     MaxMem(String),
@@ -165,6 +169,12 @@ enum Msg {
     DoctorDone(Vec<koko_core::doctor::Check>),
     CheckAppUpdate,
     AppUpdateDone(Result<koko_core::update::ReleaseInfo, String>),
+}
+
+/// The open project page in the mods tab: the hit plus its readme body once loaded.
+struct ModDetail {
+    hit: Hit,
+    body: Option<String>,
 }
 
 struct App {
@@ -193,6 +203,8 @@ struct App {
     mods: Vec<LocalMod>,
     query: String,
     hits: Vec<Hit>,
+    icons: HashMap<String, iced::widget::image::Handle>,
+    detail: Option<ModDetail>,
     updates: Vec<koko_core::modupdate::Update>,
     worlds: Vec<koko_core::worlds::World>,
     shots: Vec<koko_core::worlds::Screenshot>,
@@ -284,6 +296,8 @@ impl App {
             mods: Vec::new(),
             query: String::new(),
             hits: Vec::new(),
+            icons: HashMap::new(),
+            detail: None,
             updates: Vec::new(),
             worlds: Vec::new(),
             shots: Vec::new(),
@@ -635,10 +649,46 @@ impl App {
             Msg::SearchDone(r) => {
                 self.busy = false;
                 match r {
-                    Ok(h) => self.hits = h,
+                    Ok(h) => {
+                        self.hits = h;
+                        return self.load_icons();
+                    }
                     Err(e) => self.note = Some(e),
                 }
             }
+            Msg::IconsDone(loaded) => {
+                for (id, bytes) in loaded {
+                    self.icons
+                        .insert(id, iced::widget::image::Handle::from_bytes(bytes));
+                }
+            }
+            Msg::ShowDetails(hit) => {
+                self.detail = Some(ModDetail {
+                    body: None,
+                    hit: hit.clone(),
+                });
+                let s = self.settings.clone();
+                return Task::perform(
+                    async move {
+                        let dl = service::downloader(&s)?;
+                        Modrinth::new(dl)
+                            .project(&hit.project_id)
+                            .await
+                            .map(|p| p.body)
+                            .map_err(|e| e.to_string())
+                    },
+                    Msg::DetailsBody,
+                );
+            }
+            Msg::DetailsBody(r) => {
+                if let Some(d) = &mut self.detail {
+                    match r {
+                        Ok(b) => d.body = Some(b),
+                        Err(e) => self.note = Some(e),
+                    }
+                }
+            }
+            Msg::CloseDetails => self.detail = None,
             Msg::Install(slug) => return self.install(slug),
             Msg::CheckUpdates => return self.check_updates(),
             Msg::UpdatesFound(r) => {
@@ -785,6 +835,40 @@ impl App {
                     .map_err(|e| e.to_string())
             },
             Msg::SearchDone,
+        )
+    }
+
+    /// Download the icon of every search hit we have not fetched yet.
+    fn load_icons(&self) -> Task<Msg> {
+        let want: Vec<(String, String)> = self
+            .hits
+            .iter()
+            .filter(|h| !self.icons.contains_key(&h.project_id))
+            .filter_map(|h| h.icon_url.clone().map(|u| (h.project_id.clone(), u)))
+            .collect();
+        if want.is_empty() {
+            return Task::none();
+        }
+        let s = self.settings.clone();
+        Task::perform(
+            async move {
+                let dl = service::downloader(&s).ok()?;
+                let client = dl.client().clone();
+                let fetches = want.into_iter().map(|(id, url)| {
+                    let client = client.clone();
+                    async move {
+                        let bytes = client.get(&url).send().await.ok()?.bytes().await.ok()?;
+                        Some((id, bytes.to_vec()))
+                    }
+                });
+                let out: Vec<(String, Vec<u8>)> = iced::futures::future::join_all(fetches)
+                    .await
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                Some(out)
+            },
+            |r| Msg::IconsDone(r.unwrap_or_default()),
         )
     }
 
@@ -1356,6 +1440,89 @@ impl App {
         c.into()
     }
 
+    /// The hit's icon, or a blank square while it downloads (or when the project has none).
+    fn hit_icon<'a>(&'a self, h: &'a Hit, size: f32) -> Element<'a, Msg> {
+        match self.icons.get(&h.project_id) {
+            Some(handle) => image(handle.clone())
+                .width(Length::Fixed(size))
+                .height(Length::Fixed(size))
+                .into(),
+            None => space()
+                .width(Length::Fixed(size))
+                .height(Length::Fixed(size))
+                .into(),
+        }
+    }
+
+    /// The search box plus results, or the open project page instead.
+    fn browse_view<'a>(&'a self, p: &'static Palette, found: Column<'a, Msg>) -> Element<'a, Msg> {
+        if let Some(d) = &self.detail {
+            return column![
+                row![
+                    button(icon(BACK, design::SIZE_ICON, p.ink2))
+                        .on_press(Msg::CloseDetails)
+                        .padding(design::SPACE_1)
+                        .style(move |_, st| button_style(p, Kind::Quiet, st)),
+                    text(d.hit.title.as_str())
+                        .size(design::TEXT_LG)
+                        .color(p.ink),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
+                row![
+                    self.hit_icon(&d.hit, 48.0),
+                    column![
+                        text(format!(
+                            "by {}  ·  {} downloads",
+                            d.hit.author, d.hit.downloads
+                        ))
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                        text(d.hit.description.as_str())
+                            .size(design::TEXT_SM)
+                            .color(p.ink2),
+                    ]
+                    .width(Fill),
+                    btn(
+                        p,
+                        "install",
+                        Kind::Primary,
+                        (!self.busy).then(|| Msg::Install(d.hit.slug.clone()))
+                    ),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
+                scrollable(
+                    text(d.body.as_deref().unwrap_or("loading..."))
+                        .size(design::TEXT_SM)
+                        .color(p.ink2)
+                )
+                .height(Fill),
+            ]
+            .spacing(design::SPACE_2)
+            .into();
+        }
+        column![
+            row![
+                text_input("search mods", &self.query)
+                    .on_input(Msg::SearchInput)
+                    .on_submit(Msg::SearchRun)
+                    .padding(design::SPACE_2)
+                    .size(design::TEXT_BASE)
+                    .width(Fill)
+                    .style(move |_, s| field_style(p, s)),
+                button(icon(SEARCH, design::SIZE_ICON, p.ink))
+                    .on_press(Msg::SearchRun)
+                    .padding(design::SPACE_2)
+                    .style(move |_, st| button_style(p, Kind::Selected, st)),
+            ]
+            .spacing(design::SPACE_2),
+            found,
+        ]
+        .spacing(design::SPACE_2)
+        .into()
+    }
+
     fn mods_view(&self, p: &'static Palette, _inst: &Instance) -> Element<'_, Msg> {
         let mut installed = Column::new().spacing(2);
         for (i, m) in self.mods.iter().enumerate() {
@@ -1396,6 +1563,7 @@ impl App {
         for h in &self.hits {
             found = found.push(
                 row![
+                    self.hit_icon(h, 32.0),
                     column![
                         text(h.title.as_str()).size(design::TEXT_BASE).color(p.ink),
                         text(h.description.as_str())
@@ -1403,6 +1571,7 @@ impl App {
                             .color(p.ink3),
                     ]
                     .width(Fill),
+                    btn(p, "details", Kind::Quiet, Some(Msg::ShowDetails(h.clone()))),
                     btn(
                         p,
                         "install",
@@ -1440,21 +1609,7 @@ impl App {
             .spacing(design::SPACE_2),
             updates_col,
             label(p, "find on modrinth"),
-            row![
-                text_input("search mods", &self.query)
-                    .on_input(Msg::SearchInput)
-                    .on_submit(Msg::SearchRun)
-                    .padding(design::SPACE_2)
-                    .size(design::TEXT_BASE)
-                    .width(Fill)
-                    .style(move |_, s| field_style(p, s)),
-                button(icon(SEARCH, design::SIZE_ICON, p.ink))
-                    .on_press(Msg::SearchRun)
-                    .padding(design::SPACE_2)
-                    .style(move |_, st| button_style(p, Kind::Selected, st)),
-            ]
-            .spacing(design::SPACE_2),
-            found,
+            self.browse_view(p, found),
         ]
         .spacing(design::SPACE_2)
         .into()
