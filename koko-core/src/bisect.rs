@@ -171,7 +171,7 @@ mod tests {
     use super::*;
     use crate::instance::{InstanceConfig, Loader, LoaderKind};
 
-    fn instance(dir: &PathBuf, mods: usize) -> Instance {
+    fn instance(dir: &std::path::Path, mods: usize) -> Instance {
         let cfg = InstanceConfig::new(
             "Pack",
             "1.21.4",
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn bisects_down_to_one_culprit() {
         let t = tempfile::tempdir().unwrap();
-        let inst = instance(&t.path().to_path_buf(), 8);
+        let inst = instance(t.path(), 8);
         // Say the culprit is mod05. Every round answers "bad" when mod05 is
         // enabled, "good" when it is not.
         let mut out = Bisect::start(&inst).unwrap();
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn stop_without_a_run_still_reenables() {
         let t = tempfile::tempdir().unwrap();
-        let inst = instance(&t.path().to_path_buf(), 3);
+        let inst = instance(t.path(), 3);
         Bisect::start(&inst).unwrap();
         assert!(enabled_jars(&inst).len() < 3);
         Bisect::stop(&inst).unwrap();
