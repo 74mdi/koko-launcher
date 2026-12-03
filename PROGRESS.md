@@ -505,3 +505,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Crash analyzer: module conflict rule (unit tested)
 - His exact crash (java.lang.module.ResolutionException: Modules minecraft and _1._20._1 export package net.minecraft.data to module flerovium) is now recognized by both analyzers (koko-launch for the GUI play log, koko-core for the CLI). The GUI already pushes "title: advice" lines into the play log on game exit; the advice names the bogus jar ('_1._20._1'), the duplicated package, and the mod that tripped over it, and says to pull the wrongly downloaded/misnamed jar out of the mods folder. Unit tested with his verbatim line.
+
+## Version-matched installs (live verified)
+- Audited every install path for the user's rule "only install mods matching my version": browse search is faceted by the instance's MC version + loader, `mods add` resolves through plan_install with both filters, update checks pin loader+game_versions, required libraries inherit the same filters. No path grabs a cross-version file.
+- Live-tested: `koko mods add demo connector` (Forge-only) fails honestly with "no fabric build of connector for Minecraft 1.21.4"; `koko mods add demo sodium-extra` installed the exact mc1.21.4 file and skipped the already-present sodium. Modpack installs get an explicit pack-version picker with the details-view work (pending).
