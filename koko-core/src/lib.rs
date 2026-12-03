@@ -18,6 +18,7 @@ pub mod forge;
 pub mod install;
 pub mod instance;
 pub mod java;
+pub mod java_manager;
 pub mod launcher;
 pub mod layout;
 pub mod loadouts;

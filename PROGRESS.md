@@ -435,3 +435,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 3 Bedrock 10: arm64
 - CI step added (ignored test run on Linux x86_64 and arm64). x86_64 run for real locally and passed. The arm64 result is pending the first CI run; a running game on arm64 is NOT tested.
+
+## Phase 3 Java 1: runtime manager
+- `koko java-runtime`, `koko-core::java_manager`, docs/java-runtimes.md. Real downloads of three vendors verified and run. Windows/macOS/arm64 not tested. GUI not done (CLI first).

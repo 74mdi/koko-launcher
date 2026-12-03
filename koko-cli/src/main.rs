@@ -81,6 +81,26 @@ enum SkinCmd {
 }
 
 #[derive(Subcommand)]
+enum JavaRuntimeCmd {
+    /// Managed runtimes with size and which instances use them.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download a runtime: vendor is temurin, zulu or graalvm; the archive is checked against the vendor's SHA-256.
+    Install { vendor: String, major: u32 },
+    /// Delete a managed runtime by id (for example zulu-21).
+    Remove {
+        id: String,
+        /// Delete it even though instances point at it.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Make an instance use a managed runtime (or `auto`).
+    Use { instance: String, id: String },
+}
+
+#[derive(Subcommand)]
 enum BedrockPackCmd {
     /// List installed packs.
     List {
@@ -350,6 +370,11 @@ enum Cmd {
     Skin {
         #[command(subcommand)]
         cmd: SkinCmd,
+    },
+    /// Managed Java runtimes: list (with disk use), install, remove, use.
+    JavaRuntime {
+        #[command(subcommand)]
+        cmd: JavaRuntimeCmd,
     },
     /// Bedrock worlds of one instance: list, backup, export, import, duplicate, rename, delete.
     BedrockWorld {
@@ -1075,6 +1100,61 @@ async fn run(cli: Cli) -> R<()> {
                     for n in p.notes {
                         println!("  - {n}");
                     }
+                }
+            }
+        }
+        Cmd::JavaRuntime { cmd } => {
+            use koko_core::java_manager as jm;
+            match cmd {
+                JavaRuntimeCmd::List { json } => {
+                    let l = jm::list_managed(&layout);
+                    let total: u64 = l.iter().map(|m| m.size_bytes).sum();
+                    if json {
+                        let v: Vec<_> = l.iter().map(|m| serde_json::json!({"id": m.id, "vendor": m.vendor, "major": m.major, "path": m.dir, "size_bytes": m.size_bytes, "used_by": m.used_by, "unused": m.used_by.is_empty()})).collect();
+                        println!("{}", serde_json::to_string_pretty(&v)?);
+                    } else if l.is_empty() {
+                        println!("no managed runtimes. `koko java-runtime install temurin 21`");
+                    } else {
+                        for m in &l {
+                            println!(
+                                "{:<14} {:>6} MiB  {}",
+                                m.id,
+                                m.size_bytes >> 20,
+                                if m.used_by.is_empty() {
+                                    "unused".to_string()
+                                } else {
+                                    format!("used by {}", m.used_by.join(", "))
+                                }
+                            );
+                        }
+                        println!("total {} MiB", total >> 20);
+                    }
+                }
+                JavaRuntimeCmd::Install { vendor, major } => {
+                    let v =
+                        jm::Vendor::parse(&vendor).ok_or("vendor is temurin, zulu or graalvm")?;
+                    let j = jm::install(&layout, &downloader(&settings)?, v, major).await?;
+                    println!("Java {} ready: {}", j.version, j.path.display());
+                }
+                JavaRuntimeCmd::Remove { id, force } => {
+                    let n = jm::remove(&layout, &id, force)?;
+                    println!("removed {id}, freed {} MiB", n >> 20);
+                }
+                JavaRuntimeCmd::Use { instance, id } => {
+                    let mut i = find(&layout, &instance)?;
+                    if id == "auto" {
+                        i.config.java_path.clear();
+                    } else {
+                        let m = jm::list_managed(&layout)
+                            .into_iter()
+                            .find(|m| m.id == id)
+                            .ok_or("no such managed runtime; see `koko java-runtime list`")?;
+                        let bin = koko_core::java::find_java_in(&m.dir)
+                            .ok_or("that runtime has no java binary")?;
+                        i.config.java_path = bin.to_string_lossy().into_owned();
+                    }
+                    i.save()?;
+                    println!("{} now uses {}", i.config.name, id);
                 }
             }
         }
