@@ -72,6 +72,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # release notes need the tag history
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
@@ -140,4 +141,6 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           pre=""
           case "$tag" in *-*) pre="--prerelease" ;; esac
-          gh release create "$tag" dist/* --title "Koko Launcher $tag" --generate-notes $pre
+          prev="$(git tag --sort=-v:refname | grep -vF "$tag" | head -1 || true)"
+          scripts/release-notes.sh "$prev" "$tag" > notes.md
+          gh release create "$tag" dist/* --title "Koko Launcher $tag" --notes-file notes.md $pre
