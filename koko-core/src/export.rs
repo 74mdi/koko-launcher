@@ -81,7 +81,8 @@ pub fn crash_bundle(inst: &Instance, out: &Path, home: &Path) -> Result<PathBuf,
         }
     }
 
-    zip.finish().map_err(|e| CoreError::Invalid(e.to_string()))?;
+    zip.finish()
+        .map_err(|e| CoreError::Invalid(e.to_string()))?;
     Ok(out.to_path_buf())
 }
 

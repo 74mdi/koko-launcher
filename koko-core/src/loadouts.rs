@@ -41,7 +41,10 @@ pub fn save(inst: &Instance, name: &str) -> Result<usize, CoreError> {
     let mut store = read_store(inst);
     let mut lo = Loadout::default();
     for m in mods::list(&inst.mods_dir()) {
-        let base = m.file_name.strip_suffix(".disabled").unwrap_or(&m.file_name);
+        let base = m
+            .file_name
+            .strip_suffix(".disabled")
+            .unwrap_or(&m.file_name);
         lo.mods.insert(base.to_string(), m.enabled);
     }
     let n = lo.mods.len();
@@ -59,7 +62,10 @@ pub fn apply(inst: &Instance, name: &str) -> Result<usize, CoreError> {
         .ok_or_else(|| CoreError::Invalid(format!("no loadout named {name}")))?;
     let mut changed = 0;
     for m in mods::list(&inst.mods_dir()) {
-        let base = m.file_name.strip_suffix(".disabled").unwrap_or(&m.file_name);
+        let base = m
+            .file_name
+            .strip_suffix(".disabled")
+            .unwrap_or(&m.file_name);
         if let Some(&want) = lo.mods.get(base) {
             if want != m.enabled {
                 mods::set_enabled(&m, want)?;
@@ -107,12 +113,21 @@ mod tests {
         fs::write(mods_dir.join("b.jar"), b"x").unwrap();
         assert_eq!(save(&inst, "all-on").unwrap(), 2);
 
-        let m = mods::list(&mods_dir).into_iter().find(|m| m.file_name == "b.jar").unwrap();
+        let m = mods::list(&mods_dir)
+            .into_iter()
+            .find(|m| m.file_name == "b.jar")
+            .unwrap();
         mods::set_enabled(&m, false).unwrap();
 
         assert_eq!(apply(&inst, "all-on").unwrap(), 1);
-        let all: Vec<_> = mods::list(&mods_dir).iter().map(|m| (m.file_name.clone(), m.enabled)).collect();
-        assert_eq!(all, vec![("a.jar".to_string(), true), ("b.jar".to_string(), true)]);
+        let all: Vec<_> = mods::list(&mods_dir)
+            .iter()
+            .map(|m| (m.file_name.clone(), m.enabled))
+            .collect();
+        assert_eq!(
+            all,
+            vec![("a.jar".to_string(), true), ("b.jar".to_string(), true)]
+        );
 
         assert!(delete(&inst, "all-on").unwrap());
         assert!(list(&inst).is_empty());

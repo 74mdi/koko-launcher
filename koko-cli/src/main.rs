@@ -477,8 +477,12 @@ async fn run(cli: Cli) -> R<()> {
                 "memory mb",
                 format!(
                     "{} .. {}",
-                    c.min_mem_mb.map(|m| m.to_string()).unwrap_or_else(|| "default".into()),
-                    c.max_mem_mb.map(|m| m.to_string()).unwrap_or_else(|| "default".into())
+                    c.min_mem_mb
+                        .map(|m| m.to_string())
+                        .unwrap_or_else(|| "default".into()),
+                    c.max_mem_mb
+                        .map(|m| m.to_string())
+                        .unwrap_or_else(|| "default".into())
                 ),
             );
             row("jvm args", c.jvm_args.len().to_string());

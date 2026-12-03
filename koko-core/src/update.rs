@@ -143,11 +143,7 @@ pub async fn apply(dl: &Downloader, current: &str) -> Result<String, CoreError> 
             "found no installed binaries to replace".into(),
         ));
     }
-    Ok(format!(
-        "updated to {} ({})",
-        info.tag,
-        done.join(", ")
-    ))
+    Ok(format!("updated to {} ({})", info.tag, done.join(", ")))
 }
 
 #[cfg(not(target_os = "linux"))]
