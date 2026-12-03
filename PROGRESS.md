@@ -277,3 +277,10 @@ on the fake lib, as expected). NOT tested: a real game run (needs his APK
 and a GPU/display).
 Not yet re-released: package-test.sh now also asserts the Qt parts are
 absent; CI for this is untested until the next release.
+
+## v0.1.7 round: ARM, updaters
+- ARM: release.yml linux-arm job (ubuntu-22.04-arm) builds tar/deb/rpm/AppImage for aarch64; ci runs on ubuntu-24.04-arm too. Dev dispatch run showed the arm64 deb package test failing only because dev builds report 0.0.0-dev while the binary says the Cargo version; a tag build matches. Real proof comes from the v0.1.7 tag run. arm64 Bedrock: untested.
+- Koko self-update: tested for real on this machine (staged 0.1.2 -> 0.1.7 from a local test release): tampered SHA256SUMS rejected, install untouched; good release downloaded, verified, swapped, relaunch reported 0.1.7; second run up to date; read-only dir gives a clear message. Not tested against a real GitHub release yet (first real one is v0.1.7 -> next). No signature beyond SHA256SUMS.
+- mcpelauncher update: tested for real against a local feed: truncated download left the old copy intact, good update swapped and version.txt changed. Upstream publishes no checksums, so size + clean unpack + runs --version. 
+- UI: boot check after 4s when updates are allowed, two opt-out toggles in Settings, skipped while any game runs. Compile + clippy + unit tests only, UI path not exercised on screen.
+- Known flaky test: koko-launch process streams_both_outputs_and_the_exit_code, seen under load; not yet root-caused.
