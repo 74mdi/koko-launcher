@@ -152,3 +152,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - koko doctor now lists graphics cards from /sys/class/drm with their driver, and warns (with an "expected on a VM" hint) when none is visible.
 - Tested live: sandbox correctly reports "no graphics card visible" as a warning.
 - Status: tested.
+
+## 2026-12-03 late night batch 3
+
+- Crash bundles: `koko crash-report <instance> out.zip` zips config, newest logs and crash reports with tokens, session ids, bearer strings and the home path redacted. Unit tested, including the empty-value loop case. Verified on demo instance.
+- Site deploy: GitHub Pages workflow (`.github/workflows/site.yml`), base-path aware links via `$app/paths`. Live at https://74mdi.github.io/koko-launcher/ and http://7amdi.is-a.dev/koko-launcher/ (user-site custom domain). Both fetched and verified.
+- Mod loadouts: `koko mods loadouts <instance> save|apply|list|delete`, stored per instance in loadouts.json, enable/disable via Prism-style `.disabled` renames. Unit tested roundtrip; verified on demo instance.

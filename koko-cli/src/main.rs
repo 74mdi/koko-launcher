@@ -119,6 +119,12 @@ enum ModsCmd {
     Undo {
         instance: String,
     },
+    /// Save, apply, list or delete named mod loadouts.
+    Loadouts {
+        instance: String,
+        #[command(subcommand)]
+        cmd: LoadoutCmd,
+    },
     /// Bisect mods to find which jar breaks a launch.
     Bisect {
         #[command(subcommand)]
@@ -137,6 +143,18 @@ enum ModsCmd {
         instance: String,
         mod_id: u64,
     },
+}
+
+#[derive(Subcommand)]
+enum LoadoutCmd {
+    /// Remember which mods are currently enabled under a name.
+    Save { name: String },
+    /// Switch the mods folder to a saved loadout.
+    Apply { name: String },
+    /// List saved loadouts.
+    List,
+    /// Delete a saved loadout.
+    Delete { name: String },
 }
 
 #[derive(Subcommand)]
@@ -439,7 +457,7 @@ async fn run(cli: Cli) -> R<()> {
 
 async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
     if !settings.allows_network(koko_core::settings::NetPurpose::ModApis)
-        && !matches!(cmd, ModsCmd::List { .. })
+        && !matches!(cmd, ModsCmd::List { .. } | ModsCmd::Loadouts { .. })
     {
         return Err("mod APIs are switched off in settings".into());
     }
@@ -552,6 +570,31 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
                         ""
                     }
                 );
+            }
+        }
+        ModsCmd::Loadouts { instance, cmd } => {
+            let inst = find(layout, &instance)?;
+            match cmd {
+                LoadoutCmd::Save { name } => {
+                    let n = koko_core::loadouts::save(&inst, &name)?;
+                    println!("saved loadout {name} ({n} mods)");
+                }
+                LoadoutCmd::Apply { name } => {
+                    let n = koko_core::loadouts::apply(&inst, &name)?;
+                    println!("applied loadout {name} ({n} mods changed)");
+                }
+                LoadoutCmd::List => {
+                    for name in koko_core::loadouts::list(&inst) {
+                        println!("{name}");
+                    }
+                }
+                LoadoutCmd::Delete { name } => {
+                    if koko_core::loadouts::delete(&inst, &name)? {
+                        println!("deleted loadout {name}");
+                    } else {
+                        return Err(format!("no loadout named {name}").into());
+                    }
+                }
             }
         }
         ModsCmd::List { instance } => {
