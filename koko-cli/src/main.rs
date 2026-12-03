@@ -875,6 +875,20 @@ async fn add_modrinth(
 
 async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option<String>) -> R<()> {
     let mut inst = find(layout, name)?;
+    if inst.is_bedrock() {
+        let Some(b) = koko_core::bedrock::detect() else {
+            return Err(format!(
+                "mcpelauncher not found: {}",
+                koko_core::bedrock::INSTALL_HINT
+            )
+            .into());
+        };
+        println!("starting {}", b.label());
+        println!("Bedrock downloads and Xbox Live sign-in happen inside mcpelauncher.");
+        let mut child = b.command().spawn()?;
+        child.wait()?;
+        return Ok(());
+    }
     let dl = downloader(settings)?;
     let accounts = Accounts::load(&layout.accounts_file())?;
     let rec = accounts
