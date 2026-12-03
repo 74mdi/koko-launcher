@@ -97,6 +97,12 @@ enum Cmd {
     Components { instance: String },
     /// Scan the newest log and crash report for known problems and how to fix them.
     Analyze { instance: String },
+    /// Pin what an instance runs to koko.lock.json. Add --verify to compare.
+    Lock {
+        instance: String,
+        #[arg(long)]
+        verify: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -457,6 +463,33 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &name)?;
             koko_core::mrpack::export(&inst, &out, "1.0.0")?;
             println!("wrote {}", out.display());
+        }
+        Cmd::Lock { instance, verify } => {
+            let inst = find(&layout, &instance)?;
+            if verify {
+                match koko_core::lockfile::read(&inst)? {
+                    None => return Err("no koko.lock.json; run `koko lock` first".into()),
+                    Some(lock) => {
+                        let drift = koko_core::lockfile::drift(&inst, &lock)?;
+                        if drift.is_empty() {
+                            println!("instance matches the lockfile");
+                        } else {
+                            for line in drift {
+                                println!("{line}");
+                            }
+                        }
+                    }
+                }
+            } else {
+                let lock = koko_core::lockfile::pin(&inst)?;
+                let n = lock.mods.len();
+                koko_core::lockfile::write(&inst, &lock)?;
+                println!(
+                    "pinned {} ({} mods)",
+                    koko_core::lockfile::path(&inst).display(),
+                    n
+                );
+            }
         }
         Cmd::Analyze { instance } => {
             let inst = find(&layout, &instance)?;
