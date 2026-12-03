@@ -81,6 +81,17 @@ enum SkinCmd {
 }
 
 #[derive(Subcommand)]
+enum JvmPresetCmd {
+    /// List the presets and their flags.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Replace an instance's JVM arguments with a preset (`vanilla` clears them).
+    Apply { instance: String, preset: String },
+}
+
+#[derive(Subcommand)]
 enum JavaRuntimeCmd {
     /// Managed runtimes with size and which instances use them.
     List {
@@ -371,6 +382,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: SkinCmd,
     },
+    /// JVM flag presets: list them, or apply one to an instance (with warnings).
+    JvmPreset {
+        #[command(subcommand)]
+        cmd: JvmPresetCmd,
+    },
     /// Managed Java runtimes: list (with disk use), install, remove, use.
     JavaRuntime {
         #[command(subcommand)]
@@ -407,6 +423,12 @@ enum Cmd {
         /// Join this server on start: an address, or a name or position from `koko server-list`.
         #[arg(long)]
         server: Option<String>,
+        /// Do everything except start the game, and print the final command line (token hidden), the
+        /// environment and any warnings. Downloads what is missing, like a real launch.
+        #[arg(long)]
+        print_command: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// List the Java installs found on this machine.
     Java,
@@ -1103,6 +1125,46 @@ async fn run(cli: Cli) -> R<()> {
                 }
             }
         }
+        Cmd::JvmPreset { cmd } => match cmd {
+            JvmPresetCmd::List { json } => {
+                if json {
+                    let v: Vec<_> = launcher::PRESETS.iter().map(|p| serde_json::json!({"name": p.name, "about": p.about, "min_java": p.min_java, "flags": p.flags})).collect();
+                    println!("{}", serde_json::to_string_pretty(&v)?);
+                } else {
+                    for p in launcher::PRESETS {
+                        println!("{:<12} {}", p.name, p.about);
+                    }
+                }
+            }
+            JvmPresetCmd::Apply { instance, preset } => {
+                let mut i = find(&layout, &instance)?;
+                let p = launcher::find_preset(&preset)
+                    .ok_or("no such preset; see `koko jvm-preset list`")?;
+                i.config.jvm_args = launcher::preset_args(p.name);
+                i.save()?;
+                println!(
+                    "{} now uses the {} preset ({} flags)",
+                    i.config.name,
+                    p.name,
+                    p.flags.len()
+                );
+                let java_major = if i.config.java_path.is_empty() {
+                    None
+                } else {
+                    koko_core::java::probe(std::path::Path::new(&i.config.java_path), false)
+                        .await
+                        .map(|j| j.major)
+                };
+                for w in launcher::preset_warnings(
+                    p.name,
+                    java_major,
+                    i.config.max_mem_mb,
+                    koko_core::tune::total_ram_mb(),
+                ) {
+                    println!("warning: {w}");
+                }
+            }
+        },
         Cmd::JavaRuntime { cmd } => {
             use koko_core::java_manager as jm;
             match cmd {
@@ -1161,7 +1223,12 @@ async fn run(cli: Cli) -> R<()> {
         Cmd::BedrockPack { cmd } => bedrock_pack_cmd(&layout, cmd)?,
         Cmd::BedrockWorld { cmd } => bedrock_world_cmd(&layout, cmd)?,
         Cmd::Skin { cmd } => skin_cmd(&layout, &settings, cmd).await?,
-        Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
+        Cmd::Launch {
+            name,
+            server,
+            print_command,
+            json,
+        } => launch(&layout, &settings, &name, server, print_command, json).await?,
         Cmd::LaunchOptions {
             instance,
             tools,
@@ -1933,7 +2000,14 @@ async fn add_modrinth(
     Ok(())
 }
 
-async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option<String>) -> R<()> {
+async fn launch(
+    layout: &Layout,
+    settings: &Settings,
+    name: &str,
+    server: Option<String>,
+    print_command: bool,
+    json: bool,
+) -> R<()> {
     let mut inst = find(layout, name)?;
     // Quick-join: --server may be a name or position from this instance's server list.
     let server = match server {
@@ -1981,7 +2055,7 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
         .active_account()
         .ok_or("no account, run `koko login` first")?
         .clone();
-    let account = if rec.kind == koko_core::accounts::AccountKind::Offline {
+    let account = if rec.kind == koko_core::accounts::AccountKind::Offline || print_command {
         // No sign-in, no token, no network: the offline uuid the game itself would use.
         eprintln!(
             "offline profile {}: online-mode servers and Realms need a Microsoft account",
@@ -2037,6 +2111,46 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
         eprintln!("note: {n}");
     }
     eprintln!("{}", ready.command.display_redacted(&access_token));
+    if print_command {
+        let cfg = &inst.config;
+        let preset = launcher::PRESETS
+            .iter()
+            .find(|p| {
+                p.flags.iter().map(|s| s.to_string()).collect::<Vec<_>>() == cfg.jvm_args
+                    && !cfg.jvm_args.is_empty()
+            })
+            .map_or("custom", |p| p.name);
+        let warnings = launcher::preset_warnings(
+            preset,
+            Some(ready.java.major),
+            cfg.max_mem_mb,
+            koko_core::tune::total_ram_mb(),
+        );
+        let line = ready.command.display_redacted(&access_token);
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "command": line,
+                    "program": ready.command.program,
+                    "args": ready.command.args.iter().map(|a| if a == &access_token { "<token>".to_string() } else { a.clone() }).collect::<Vec<_>>(),
+                    "cwd": ready.command.cwd,
+                    "env": ready.env,
+                    "java": ready.java.path,
+                    "warnings": warnings,
+                }))?
+            );
+        } else {
+            println!("{line}");
+            for (k, v) in &ready.env {
+                println!("env {k}={v}");
+            }
+            for w in warnings {
+                println!("warning: {w}");
+            }
+        }
+        return Ok(());
+    }
     let started = koko_core::instance::now();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let proc = koko_launch::spawn(&ready.command, &ready.env, tx)?;

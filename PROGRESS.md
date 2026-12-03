@@ -438,3 +438,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 3 Java 1: runtime manager
 - `koko java-runtime`, `koko-core::java_manager`, docs/java-runtimes.md. Real downloads of three vendors verified and run. Windows/macOS/arm64 not tested. GUI not done (CLI first).
+
+## Java 2: JVM presets and final command line
+- Preset table (8 presets), `koko jvm-preset list|apply`, `launch --print-command --json`, warnings for Java/RAM mismatch.
+- Tested: unit tests for presets and warnings. Not tested: `--print-command` end to end, ZGC/Shenandoah on real JVMs.
+- GUI picker not done.

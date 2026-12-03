@@ -20,10 +20,43 @@ pub struct Ready {
     pub notes: Vec<String>,
 }
 
-/// Extra JVM flag presets from the settings page.
-pub fn preset_args(name: &str) -> Vec<String> {
-    match name {
-        "performance" => [
+/// A named set of JVM flags.
+pub struct Preset {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Oldest Java major these flags work on (0 = any).
+    pub min_java: u32,
+    pub flags: &'static [&'static str],
+}
+
+pub const PRESETS: &[Preset] = &[
+    Preset {
+        name: "vanilla",
+        about: "no extra flags, the JVM defaults",
+        min_java: 0,
+        flags: &[],
+    },
+    Preset {
+        name: "low-memory",
+        about: "small heap use for 4 GB machines: serial collector, no extras",
+        min_java: 0,
+        flags: &["-XX:+UseSerialGC", "-Xss1M", "-XX:TieredStopAtLevel=1"],
+    },
+    Preset {
+        name: "balanced",
+        about: "G1 with shorter pauses, safe on every Java",
+        min_java: 8,
+        flags: &[
+            "-XX:+UseG1GC",
+            "-XX:MaxGCPauseMillis=100",
+            "-XX:+ParallelRefProcEnabled",
+        ],
+    },
+    Preset {
+        name: "performance",
+        about: "G1 tuned for smooth frames on a modern desktop",
+        min_java: 8,
+        flags: &[
             "-XX:+UseG1GC",
             "-XX:+ParallelRefProcEnabled",
             "-XX:MaxGCPauseMillis=200",
@@ -32,22 +65,102 @@ pub fn preset_args(name: &str) -> Vec<String> {
             "-XX:G1NewSizePercent=30",
             "-XX:G1MaxNewSizePercent=40",
             "-XX:G1HeapRegionSize=8M",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect(),
-        "modded" => [
+        ],
+    },
+    Preset {
+        name: "modded",
+        about: "G1 with a larger reserve for big modpacks",
+        min_java: 8,
+        flags: &[
             "-XX:+UseG1GC",
             "-XX:+UnlockExperimentalVMOptions",
             "-XX:G1NewSizePercent=20",
             "-XX:G1ReservePercent=20",
             "-XX:MaxGCPauseMillis=50",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect(),
-        _ => Vec::new(),
+        ],
+    },
+    Preset {
+        name: "aikar",
+        about: "Aikar's well-known G1 flags (popular on servers and big packs)",
+        min_java: 8,
+        flags: &[
+            "-XX:+UseG1GC",
+            "-XX:+ParallelRefProcEnabled",
+            "-XX:MaxGCPauseMillis=200",
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+DisableExplicitGC",
+            "-XX:+AlwaysPreTouch",
+            "-XX:G1NewSizePercent=30",
+            "-XX:G1MaxNewSizePercent=40",
+            "-XX:G1HeapRegionSize=8M",
+            "-XX:G1ReservePercent=20",
+            "-XX:G1HeapWastePercent=5",
+            "-XX:G1MixedGCCountTarget=4",
+            "-XX:InitiatingHeapOccupancyPercent=15",
+            "-XX:G1MixedGCLiveThresholdPercent=90",
+            "-XX:G1RSetUpdatingPauseTimePercent=5",
+            "-XX:SurvivorRatio=32",
+            "-XX:+PerfDisableSharedMem",
+            "-XX:MaxTenuringThreshold=1",
+        ],
+    },
+    Preset {
+        name: "zgc",
+        about: "ZGC, very short pauses, needs a big heap (Java 21+ for generational)",
+        min_java: 17,
+        flags: &["-XX:+UseZGC", "-XX:+ZGenerational"],
+    },
+    Preset {
+        name: "shenandoah",
+        about: "Shenandoah, short pauses (not in every JDK build)",
+        min_java: 17,
+        flags: &["-XX:+UseShenandoahGC", "-XX:+UnlockExperimentalVMOptions"],
+    },
+];
+
+pub fn find_preset(name: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.name == name)
+}
+
+/// Extra JVM flag presets from the settings page. Unknown names give no flags.
+pub fn preset_args(name: &str) -> Vec<String> {
+    find_preset(name)
+        .map(|p| p.flags.iter().map(|s| s.to_string()).collect())
+        .unwrap_or_default()
+}
+
+/// A plain warning when a preset does not suit this Java, or the heap does not suit this
+/// machine. `java_major` and `ram_mb` are None when unknown.
+pub fn preset_warnings(
+    preset: &str,
+    java_major: Option<u32>,
+    max_mem_mb: Option<u32>,
+    ram_mb: Option<u64>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if let (Some(p), Some(j)) = (find_preset(preset), java_major) {
+        if j < p.min_java {
+            out.push(format!(
+                "{} needs Java {}+, this instance uses Java {j}",
+                p.name, p.min_java
+            ));
+        }
+        if preset == "zgc" && j < 21 {
+            out.push("-XX:+ZGenerational is only understood by Java 21+; older Java will refuse to start with it".into());
+        }
     }
+    if let (Some(m), Some(r)) = (max_mem_mb, ram_mb) {
+        let m = m as u64;
+        if m >= r {
+            out.push(format!("the memory limit ({m} MB) is not below this machine's RAM ({r} MB); the game will swap or be killed"));
+        } else if m * 100 > r * 75 {
+            out.push(format!("the memory limit ({m} MB) takes over 75% of this machine's RAM ({r} MB); the system and other apps will starve"));
+        }
+    }
+    if matches!(max_mem_mb, Some(m) if m > 16384) && preset != "zgc" && preset != "shenandoah" {
+        out.push("a heap over 16 GB with G1 can pause for long; ZGC suits it better".into());
+    }
+    out
 }
 
 /// Split a line of JVM arguments the way a shell would for simple cases: spaces, and double or single quotes.
@@ -192,6 +305,20 @@ mod tests {
         );
         assert_eq!(split_args("  "), Vec::<String>::new());
         assert_eq!(split_args("\"\""), vec![""]);
+    }
+
+    #[test]
+    fn preset_table_and_warnings() {
+        assert!(find_preset("aikar").unwrap().flags.len() > 10);
+        assert!(preset_args("nonsense").is_empty());
+        assert!(preset_args("low-memory").contains(&"-XX:+UseSerialGC".to_string()));
+        let w = preset_warnings("zgc", Some(17), Some(7000), Some(8000));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(preset_warnings("balanced", Some(21), Some(4096), Some(16000)).is_empty());
+        assert!(!preset_warnings("balanced", Some(21), Some(8000), Some(8000)).is_empty());
+        assert!(
+            preset_warnings("balanced", Some(21), Some(20000), Some(64000))[0].contains("16 GB")
+        );
     }
 
     #[test]
