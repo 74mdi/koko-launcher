@@ -914,6 +914,41 @@ mod tests {
         assert!(!crate::logs::list_logs(&inst).is_empty());
     }
 
+    /// Downloads the official client for THIS cpu and runs `--version`. Needs the network, so it
+    /// is ignored by default; CI runs it on Linux x86_64 and Linux arm64 runners.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "downloads the official client; run with --ignored"]
+    fn real_client_installs_and_runs_on_this_cpu() {
+        let t = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dl = Downloader::new(4, "koko-launcher-ci").unwrap();
+        let b = rt.block_on(install(t.path(), &dl, None)).unwrap();
+        let out = std::process::Command::new(b.client())
+            .arg("--version")
+            .env(
+                "LD_LIBRARY_PATH",
+                t.path().join("bedrock/mcpelauncher/usr/lib"),
+            )
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("mcpelauncher-client"), "got: {text}");
+        println!(
+            "{} runs on {}: {}",
+            b.label(),
+            std::env::consts::ARCH,
+            text.trim()
+        );
+    }
+
     #[test]
     fn channel_and_pin_pick_the_release() {
         let feed: serde_json::Value = serde_json::from_str(

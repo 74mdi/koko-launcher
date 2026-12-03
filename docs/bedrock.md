@@ -36,3 +36,6 @@ The client's output goes to `<instance>/minecraft/logs/latest.log` (the old one 
 
 ## Client updates, channel and pin
 `koko bedrock-update [--check] [--channel stable|beta] [--pin VERSION|none]`. The channel and pin are saved in settings (`mcpe_channel`, `mcpe_pin`) and also steer the automatic update (`auto_update_mcpelauncher`). `stable` follows full releases, `beta` includes pre-releases; a pin stays on one exact version and also allows going back to it. The update keeps the old copy if the new one fails to unpack or run. Checked against the real upstream release feed (version lookups and pin errors); the actual swap was tested earlier, and a downgrade install was not run.
+
+## arm64
+Upstream publishes an arm64 client and Koko picks it on aarch64 Linux. CI has an ignored test (`real_client_installs_and_runs_on_this_cpu`) that downloads the official client for the runner's CPU and runs `--version`; it runs on `ubuntu-latest` (x86_64, passed locally too) and `ubuntu-24.04-arm`. It proves the client starts and reports its version, NOT that a game runs: there is no APK, no GPU and no display on CI. Check the CI result for the arm64 job before trusting arm64.

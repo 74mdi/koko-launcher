@@ -432,3 +432,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 3 Bedrock 9: client update channel and pin
 - `select_release` unit tested; `koko bedrock-update --check` with channel/pin ran against the real GitHub feed. Downgrade-by-pin install not run.
+
+## Phase 3 Bedrock 10: arm64
+- CI step added (ignored test run on Linux x86_64 and arm64). x86_64 run for real locally and passed. The arm64 result is pending the first CI run; a running game on arm64 is NOT tested.
