@@ -127,7 +127,7 @@ pub async fn network(dl: &Downloader) -> Check {
 
 /// Free space on the filesystem that holds the data folder.
 pub fn disk_space(layout: &Layout) -> Check {
-    match free_bytes(&layout.root()) {
+    match free_bytes(layout.root()) {
         None => check(
             "disk space",
             Level::Ok,
