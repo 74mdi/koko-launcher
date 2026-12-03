@@ -11,6 +11,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 koko-core = { path = "../koko-core" }
+koko-launch = { path = "../koko-launch" }
 toml = "1"
 
 [workspace]
@@ -30,5 +31,35 @@ doc = false
 [[bin]]
 name = "instance_cfg"
 path = "fuzz_targets/instance_cfg.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "crash_analyze"
+path = "fuzz_targets/crash_analyze.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "offline_name"
+path = "fuzz_targets/offline_name.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "uri_parse"
+path = "fuzz_targets/uri_parse.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "adoptium_json"
+path = "fuzz_targets/adoptium_json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "safe_relative"
+path = "fuzz_targets/safe_relative.rs"
 test = false
 doc = false
