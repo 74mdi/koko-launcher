@@ -1,0 +1,39 @@
+#!/bin/sh
+# Package install test: downloads a released .deb, extracts it into a clean
+# root and checks the binaries run, the desktop file validates and the
+# metainfo is well-formed XML.
+# usage: scripts/package-test.sh v0.1.1
+set -eu
+TAG="${1:?usage: scripts/package-test.sh <tag>}"
+VER="${TAG#v}"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+DEB="koko-launcher_${VER}_amd64.deb"
+echo "downloading $DEB ($TAG)"
+curl -fsSL -o "$WORK/p.deb" "https://github.com/74mdi/koko-launcher/releases/download/$TAG/$DEB"
+
+dpkg-deb -x "$WORK/p.deb" "$WORK/root"
+
+"$WORK/root/usr/bin/koko" --version | grep -q "$VER"
+echo "ok: koko --version reports $VER"
+"$WORK/root/usr/bin/koko" doctor >/dev/null
+echo "ok: koko doctor runs"
+
+if command -v desktop-file-validate >/dev/null; then
+  desktop-file-validate "$WORK/root/usr/share/applications/dev.koko.KokoLauncher.desktop"
+  echo "ok: desktop file validates"
+else
+  echo "skip: desktop-file-validate not installed"
+fi
+
+python3 -c 'import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1])' \
+  "$WORK/root/usr/share/metainfo/dev.koko.KokoLauncher.metainfo.xml"
+echo "ok: metainfo is well-formed XML"
+
+for f in /usr/bin/koko /usr/bin/koko-launcher \
+  /usr/share/licenses/koko-launcher/LICENSE \
+  /usr/share/icons/hicolor/256x256/apps/dev.koko.KokoLauncher.png; do
+  test -f "$WORK/root$f" || { echo "missing $f"; exit 1; }
+done
+echo "ok: all expected files present"

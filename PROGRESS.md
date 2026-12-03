@@ -137,3 +137,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - koko_core::bisect: interactive bisection of the mods folder. `koko mods bisect start|good|bad|stop <instance>` disables half the jars per round (rename to .jar.kokooff) and narrows to the culprit; stop re-enables everything including leftovers from a crashed run. State lives in bisect.json in the instance dir.
 - 2 unit tests (finds a planted culprit among 8 jars; stop re-enables). Tested live in the CLI: three rounds on a 7-jar instance, stop restored all jars. 
 - Status: tested. No UI yet.
+
+## 2026-12-03 ~02:28 UTC - fuzz targets + package install test (tested)
+- fuzz/ (cargo-fuzz, nightly): three parsers fuzzed 30 s each with zero crashes - parse_version_output (3.33M execs), servers::parse_status (942K execs), instance.cfg TOML (311K execs). Run with `cargo +nightly fuzz run <target>`.
+- scripts/package-test.sh <tag>: downloads the released .deb, extracts to a clean root, checks koko --version/doctor run, desktop-file-validate passes, metainfo is well-formed XML, and all expected files exist. Ran green against v0.1.1.
+- Status: tested (deb content + run, not a real dpkg install on a clean system).
