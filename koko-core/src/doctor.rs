@@ -253,15 +253,15 @@ pub async fn run_all(layout: &Layout, dl: &Downloader) -> Vec<Check> {
         gpu(),
         instances(layout),
         corrupt_mods(layout),
-        bedrock(),
+        bedrock(layout),
         java_installs(layout).await,
         network(dl).await,
     ]
 }
 
 /// Bedrock support: mcpelauncher presence plus the CPU features it needs.
-pub fn bedrock() -> Check {
-    match crate::bedrock::detect() {
+pub fn bedrock(layout: &Layout) -> Check {
+    match crate::bedrock::detect(&layout.root) {
         Some(b) => check(
             "bedrock",
             Level::Ok,
@@ -281,7 +281,7 @@ pub fn bedrock() -> Check {
                 check(
                     "bedrock",
                     Level::Warn,
-                    "mcpelauncher not found; Bedrock instances cannot start",
+                    "mcpelauncher not set up yet; pressing play on a Bedrock instance downloads it",
                     crate::bedrock::INSTALL_HINT,
                 )
             }
