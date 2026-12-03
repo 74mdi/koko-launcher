@@ -224,7 +224,26 @@ enum Cmd {
     BedrockImport {
         /// One or more .apk files from your own Google Play purchase.
         apks: Vec<std::path::PathBuf>,
+        /// Keep it as its own labelled build (for example release-1.21.0) next to others.
+        #[arg(long)]
+        label: Option<String>,
     },
+    /// List the imported Bedrock game builds.
+    BedrockGames {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Choose which imported build a Bedrock instance runs, and where it keeps its data.
+    BedrockUse {
+        instance: String,
+        /// Build id from `koko bedrock-games`.
+        build: String,
+        /// Keep worlds and settings in the instance (on) or in the shared mcpelauncher folder (off).
+        #[arg(long)]
+        isolated: Option<String>,
+    },
+    /// Delete an imported build (not the instances that used it).
+    BedrockRemove { build: String },
     /// Check for a newer official mcpelauncher build and install it (keeps the old copy on failure).
     BedrockUpdate {
         /// Only look, do not install.
@@ -711,6 +730,7 @@ async fn run(cli: Cli) -> R<()> {
             if bedrock {
                 let mut cfg = InstanceConfig::new(&name, "", Loader::default());
                 cfg.edition = koko_core::instance::Edition::Bedrock;
+                cfg.bedrock_isolated = true;
                 let i = Instance::create(&layout.instances(), cfg)?;
                 println!("created {} (Bedrock Edition, via mcpelauncher)", i.id);
                 println!("note: {}", koko_core::bedrock::REQUIREMENTS);
@@ -792,7 +812,7 @@ async fn run(cli: Cli) -> R<()> {
             accounts.save(&layout.accounts_file())?;
             println!("signed in as {}", session.name);
         }
-        Cmd::BedrockImport { apks } => {
+        Cmd::BedrockImport { apks, label } => {
             let settings = Settings::load(&layout.settings_file()).unwrap_or_default();
             let b = match koko_core::bedrock::detect(&layout.root) {
                 Some(b) => b,
@@ -801,11 +821,73 @@ async fn run(cli: Cli) -> R<()> {
                     koko_core::bedrock::install(&layout.root, &downloader(&settings)?, None).await?
                 }
             };
-            koko_core::bedrock::import_apk(&b, &layout.root, &apks).await?;
+            if let Some(label) = label {
+                let g = koko_core::bedrock::import_build(&b, &layout.root, &apks, &label).await?;
+                println!(
+                    "imported build {} ({}) into {}",
+                    g.id,
+                    g.label,
+                    g.dir.display()
+                );
+            } else {
+                koko_core::bedrock::import_apk(&b, &layout.root, &apks).await?;
+                println!(
+                    "game files imported into {}",
+                    koko_core::bedrock::game_dir(&layout.root).display()
+                );
+            }
+        }
+        Cmd::BedrockGames { json } => {
+            let g = koko_core::bedrock::list_games(&layout.root);
+            if json {
+                let v: Vec<_> = g
+                    .iter()
+                    .map(|b| serde_json::json!({"id": b.id, "label": b.label, "dir": b.dir}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if g.is_empty() {
+                println!("no game builds yet: koko bedrock-import PATH.apk --label NAME");
+            } else {
+                for b in g {
+                    println!("{:<20} {}", b.id, b.label);
+                }
+            }
+        }
+        Cmd::BedrockUse {
+            instance,
+            build,
+            isolated,
+        } => {
+            let mut inst = find(&layout, &instance)?;
+            if !inst.is_bedrock() {
+                return Err("that is a Java instance".into());
+            }
+            if koko_core::bedrock::find_game(&layout.root, &build).is_none() {
+                return Err(format!("no build {build}; see `koko bedrock-games`").into());
+            }
+            inst.config.bedrock_game = build;
+            if let Some(x) = isolated {
+                inst.config.bedrock_isolated = match x.as_str() {
+                    "on" | "true" => true,
+                    "off" | "false" => false,
+                    _ => return Err("--isolated takes on or off".into()),
+                };
+            }
+            inst.save()?;
             println!(
-                "game files imported into {}",
-                koko_core::bedrock::game_dir(&layout.root).display()
+                "{} runs build {} with {} data",
+                inst.config.name,
+                inst.config.bedrock_game,
+                if inst.config.bedrock_isolated {
+                    "its own"
+                } else {
+                    "shared"
+                }
             );
+        }
+        Cmd::BedrockRemove { build } => {
+            koko_core::bedrock::remove_build(&layout.root, &build)?;
+            println!("removed {build}");
         }
         Cmd::BedrockUpdate { check } => {
             let dl = downloader(&settings)?;
@@ -1647,14 +1729,15 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
                 b
             }
         };
-        if !koko_core::bedrock::game_ready(&layout.root) {
-            return Err("no Bedrock game files yet: run `koko bedrock-import PATH.apk` with your own Minecraft Bedrock APK (Koko cannot sign in to Google Play)".into());
-        }
-        println!("starting {}", b.label());
+        let (mut cmd, build) = koko_core::bedrock::launch_command(&b, &layout.root, &inst)?;
+        println!(
+            "starting {} with game build {} ({})",
+            b.label(),
+            build.id,
+            build.label
+        );
         let started = koko_core::instance::now();
-        let mut child = b
-            .command(&koko_core::bedrock::game_dir(&layout.root))
-            .spawn()?;
+        let mut child = cmd.spawn()?;
         child.wait()?;
         let _ = inst.record_played(started, koko_core::instance::now());
         return Ok(());

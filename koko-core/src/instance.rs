@@ -91,6 +91,14 @@ pub struct InstanceConfig {
     /// Hide the Wayland display from the game so it runs through XWayland (Linux).
     #[serde(default)]
     pub force_x11: bool,
+    /// Bedrock only: which imported game build to run (id from `koko bedrock games`). Empty means
+    /// the first one.
+    #[serde(default)]
+    pub bedrock_game: String,
+    /// Bedrock only: keep worlds and settings inside this instance instead of the shared
+    /// mcpelauncher folder. New Bedrock instances turn this on; older ones keep their data where it was.
+    #[serde(default)]
+    pub bedrock_isolated: bool,
     /// Seconds since the Unix epoch.
     #[serde(default)]
     pub created: u64,
@@ -122,6 +130,8 @@ impl InstanceConfig {
             wrapper: String::new(),
             tools: Vec::new(),
             force_x11: false,
+            bedrock_game: String::new(),
+            bedrock_isolated: false,
             created: now(),
             last_played: 0,
             play_time_secs: 0,

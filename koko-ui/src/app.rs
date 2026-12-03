@@ -712,6 +712,7 @@ impl App {
                                 koko_core::instance::Loader::default(),
                             );
                             cfg.edition = koko_core::instance::Edition::Bedrock;
+                            cfg.bedrock_isolated = true;
                             Instance::create(&root, cfg).map_err(|e| e.to_string())
                         },
                         |r| Msg::Created(r.map(Box::new)),
@@ -1512,23 +1513,18 @@ impl App {
         if inst.is_bedrock() {
             match koko_core::bedrock::detect(&self.layout.root) {
                 Some(b) => {
-                    if !koko_core::bedrock::game_ready(&self.layout.root) {
-                        self.note = Some(
-                            "import your own Minecraft Bedrock APK first (field below), Koko cannot sign in to Google Play"
-                                .into(),
-                        );
-                        return Task::none();
-                    }
                     let label = b.label();
-                    match b
-                        .command(&koko_core::bedrock::game_dir(&self.layout.root))
-                        .spawn()
-                    {
-                        Ok(_child) => {
-                            self.log
-                                .push(format!("started {label}, straight into the game"));
-                        }
-                        Err(e) => self.note = Some(format!("could not start the game: {e}")),
+                    match koko_core::bedrock::launch_command(&b, &self.layout.root, &inst) {
+                        Err(e) => self.note = Some(e),
+                        Ok((mut cmd, build)) => match cmd.spawn() {
+                            Ok(_child) => {
+                                self.log.push(format!(
+                                    "started {label} with game build {}, straight into the game",
+                                    build.id
+                                ));
+                            }
+                            Err(e) => self.note = Some(format!("could not start the game: {e}")),
+                        },
                     }
                     return Task::none();
                 }

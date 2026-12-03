@@ -407,3 +407,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Phase 2 UX: notifications (opt-in)
 - Setting `notifications` (off by default; toggle in Settings) shows a desktop notification when a game crashes or is stopped. Uses notify-send (Linux), osascript (macOS), a PowerShell balloon tip (Windows). No new dependency. `koko notify-test` checks the machine. Quoting is unit tested on all three command builders.
 - NOT verified: that a notification is actually displayed. The sandbox has notify-send but no notification daemon, so only "the notifier process started" is known. macOS and Windows paths are compile-and-unit-test only. Update-available and download-finished notices are not done. Tray: not done.
+
+## Phase 3 Bedrock 1: several game builds, per-instance data
+- `koko bedrock-import --label NAME` keeps a build under bedrock/games/<id>; `bedrock-games [--json]`, `bedrock-use <instance> <build> [--isolated on|off]`, `bedrock-remove`.
+- New Bedrock instances keep their own data (`-dd <instance>/minecraft`); older ones stay shared. Legacy bedrock/game shows as build `default`.
+- Unit tested: slug, list/find, launch arguments, missing-build message. NOT tested: a real import or launch, there is no APK in the sandbox. The user must import their own APK.

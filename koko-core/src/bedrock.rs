@@ -121,9 +121,18 @@ impl Backend {
     /// The command that runs the game straight from `game_dir`, no window of
     /// mcpelauncher's own.
     pub fn command(&self, game_dir: &Path) -> Command {
+        self.command_with(game_dir, None)
+    }
+
+    /// Same, with the game's own data (worlds, options) kept in `data_dir` instead of the
+    /// shared mcpelauncher folder.
+    pub fn command_with(&self, game_dir: &Path, data_dir: Option<&Path>) -> Command {
         let mut c = Command::new(self.client());
         self.apply_env(&mut c);
         c.arg("-dg").arg(game_dir);
+        if let Some(d) = data_dir {
+            c.arg("-dd").arg(d);
+        }
         c
     }
 
@@ -151,16 +160,23 @@ pub fn game_dir(data_dir: &Path) -> PathBuf {
 
 /// Whether game files were imported already.
 pub fn game_ready(data_dir: &Path) -> bool {
-    std::fs::read_dir(game_dir(data_dir))
-        .map(|mut d| d.next().is_some())
-        .unwrap_or(false)
+    !list_games(data_dir).is_empty()
 }
 
-/// Extract the owner's own Minecraft Bedrock APK(s) into Koko's game dir.
+/// Extract the owner's own Minecraft Bedrock APK(s) into Koko's default game dir.
 pub async fn import_apk(
     backend: &Backend,
     data_dir: &Path,
     apks: &[PathBuf],
+) -> Result<(), BedrockError> {
+    extract_into(backend, data_dir, apks, &game_dir(data_dir)).await
+}
+
+async fn extract_into(
+    backend: &Backend,
+    data_dir: &Path,
+    apks: &[PathBuf],
+    dest: &Path,
 ) -> Result<(), BedrockError> {
     if apks.is_empty() {
         return Err(BedrockError::Unpack("no APK given".into()));
@@ -177,7 +193,6 @@ pub async fn import_apk(
             )));
         }
     }
-    let dest = game_dir(data_dir);
     let staging = data_dir.join("bedrock").join("game.new");
     let _ = tokio::fs::remove_dir_all(&staging).await;
     tokio::fs::create_dir_all(&staging).await?;
@@ -194,9 +209,160 @@ pub async fn import_apk(
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
-    let _ = tokio::fs::remove_dir_all(&dest).await;
-    tokio::fs::rename(&staging, &dest).await?;
+    let _ = tokio::fs::remove_dir_all(dest).await;
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::rename(&staging, dest).await?;
     Ok(())
+}
+
+/// One imported game build. The user's own APK, extracted; Koko never downloads the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameBuild {
+    pub id: String,
+    pub label: String,
+    pub dir: PathBuf,
+}
+
+pub fn games_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("bedrock").join("games")
+}
+
+/// A folder-safe id from a label: lowercase letters, digits and dashes.
+pub fn slug(label: &str) -> String {
+    let mut s = String::new();
+    for c in label.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c);
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    s.trim_matches('-').to_string()
+}
+
+fn dir_has_files(p: &Path) -> bool {
+    std::fs::read_dir(p)
+        .map(|mut d| d.next().is_some())
+        .unwrap_or(false)
+}
+
+/// Every imported build: the one from before labels existed (id `default`), then the labelled ones.
+pub fn list_games(data_dir: &Path) -> Vec<GameBuild> {
+    let mut out = Vec::new();
+    if dir_has_files(&game_dir(data_dir)) {
+        out.push(GameBuild {
+            id: "default".into(),
+            label: std::fs::read_to_string(game_dir(data_dir).join("..").join("default.label"))
+                .map(|s| s.trim().to_string())
+                .ok()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Imported game".into()),
+            dir: game_dir(data_dir),
+        });
+    }
+    let mut named: Vec<GameBuild> = std::fs::read_dir(games_root(data_dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| {
+            let id = e.file_name().to_string_lossy().into_owned();
+            GameBuild {
+                label: std::fs::read_to_string(e.path().join("label.txt"))
+                    .map(|s| s.trim().to_string())
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| id.clone()),
+                dir: e.path().join("game"),
+                id,
+            }
+        })
+        .filter(|g| dir_has_files(&g.dir))
+        .collect();
+    named.sort_by(|a, b| a.id.cmp(&b.id));
+    out.extend(named);
+    out
+}
+
+/// The build for an id; an empty id means the first one.
+pub fn find_game(data_dir: &Path, id: &str) -> Option<GameBuild> {
+    let all = list_games(data_dir);
+    if id.is_empty() {
+        all.into_iter().next()
+    } else {
+        all.into_iter().find(|g| g.id == id)
+    }
+}
+
+/// Import an APK as a new labelled build next to the others.
+pub async fn import_build(
+    backend: &Backend,
+    data_dir: &Path,
+    apks: &[PathBuf],
+    label: &str,
+) -> Result<GameBuild, BedrockError> {
+    let id = slug(label);
+    if id.is_empty() || id == "default" {
+        return Err(BedrockError::Unpack(
+            "give the build a label such as release-1.21.0 (not empty, not \"default\")".into(),
+        ));
+    }
+    if games_root(data_dir).join(&id).exists() {
+        return Err(BedrockError::Unpack(format!(
+            "a build named {id} already exists; remove it first or pick another label"
+        )));
+    }
+    let dir = games_root(data_dir).join(&id).join("game");
+    extract_into(backend, data_dir, apks, &dir).await?;
+    std::fs::write(
+        games_root(data_dir).join(&id).join("label.txt"),
+        label.trim(),
+    )?;
+    Ok(GameBuild {
+        id,
+        label: label.trim().to_string(),
+        dir,
+    })
+}
+
+/// Delete a labelled build. Instances that point at it will say so when launched.
+pub fn remove_build(data_dir: &Path, id: &str) -> std::io::Result<()> {
+    if id == "default" {
+        return std::fs::remove_dir_all(game_dir(data_dir));
+    }
+    std::fs::remove_dir_all(games_root(data_dir).join(slug(id)))
+}
+
+/// The command that starts this instance, plus the build it uses. The error is plain text for the user.
+pub fn launch_command(
+    backend: &Backend,
+    data_dir: &Path,
+    inst: &crate::instance::Instance,
+) -> Result<(Command, GameBuild), String> {
+    let want = inst.config.bedrock_game.as_str();
+    let build = find_game(data_dir, want).ok_or_else(|| {
+        if want.is_empty() {
+            "no Bedrock game files yet: run `koko bedrock import PATH.apk --label NAME` with your own Minecraft Bedrock APK (Koko cannot sign in to Google Play)".to_string()
+        } else {
+            format!(
+                "this instance wants the game build \"{want}\", which is not imported. See `koko bedrock games`, then `koko bedrock use <instance> <id>`"
+            )
+        }
+    })?;
+    let data = inst
+        .config
+        .bedrock_isolated
+        .then(|| instance_data_dir(inst));
+    if let Some(d) = &data {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    Ok((backend.command_with(&build.dir, data.as_deref()), build))
+}
+
+/// Where this instance's own Bedrock data goes when it is isolated.
+pub fn instance_data_dir(inst: &crate::instance::Instance) -> PathBuf {
+    inst.game_dir()
 }
 
 /// The extracted official build shipped next to Koko's binaries.
@@ -579,6 +745,62 @@ pub fn cpu_features() -> (Vec<&'static str>, bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn builds_are_listed_found_and_launched_per_instance() {
+        use crate::instance::{Instance, InstanceConfig, Loader, LoaderKind};
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        assert_eq!(slug("Release 1.21.0!"), "release-1-21-0");
+        assert!(list_games(d).is_empty());
+        for id in ["beta-x", "release-a"] {
+            let g = games_root(d).join(id).join("game");
+            std::fs::create_dir_all(&g).unwrap();
+            std::fs::write(g.join("libminecraftpe.so"), b"x").unwrap();
+        }
+        std::fs::write(
+            games_root(d).join("release-a").join("label.txt"),
+            "Release A",
+        )
+        .unwrap();
+        let l = list_games(d);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[1].label, "Release A");
+        assert_eq!(find_game(d, "").unwrap().id, "beta-x");
+        assert!(find_game(d, "nope").is_none());
+
+        let mut cfg = InstanceConfig::new(
+            "b",
+            "",
+            Loader {
+                kind: LoaderKind::Vanilla,
+                version: String::new(),
+            },
+        );
+        cfg.edition = crate::instance::Edition::Bedrock;
+        cfg.bedrock_game = "release-a".into();
+        cfg.bedrock_isolated = true;
+        let inst = Instance::create(&d.join("inst"), cfg).unwrap();
+        let be = Backend::Native(PathBuf::from("/bin/true"));
+        let (cmd, b) = launch_command(&be, d, &inst).unwrap();
+        assert_eq!(b.id, "release-a");
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args[0], "-dg");
+        assert!(args[1].ends_with("release-a/game"));
+        assert_eq!(args[2], "-dd");
+        assert!(args[3].ends_with("minecraft"));
+
+        let mut inst2 = inst.clone();
+        inst2.config.bedrock_isolated = false;
+        let (cmd, _) = launch_command(&be, d, &inst2).unwrap();
+        assert_eq!(cmd.get_args().count(), 2, "shared data adds no -dd");
+        inst2.config.bedrock_game = "gone".into();
+        assert!(launch_command(&be, d, &inst2).unwrap_err().contains("gone"));
+        remove_build(d, "release-a").unwrap();
+        assert_eq!(list_games(d).len(), 1);
+    }
     use super::*;
 
     #[test]
