@@ -23,6 +23,7 @@ pub mod service;
 pub mod settings;
 pub mod tune;
 pub mod update;
+pub mod uri;
 pub mod util;
 pub mod worlds;
 

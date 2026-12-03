@@ -77,6 +77,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ModsCmd,
     },
+    /// Handle a koko:// link, as registered with the desktop.
+    Uri { url: String },
     /// Import a Prism or MultiMC instance folder, a .mrpack, or a CurseForge pack zip.
     Import { path: PathBuf },
     /// Export an instance as a .mrpack.
@@ -194,6 +196,11 @@ async fn run(cli: Cli) -> R<()> {
     let settings = Settings::load(&layout.settings_file())?;
     match cli.cmd {
         Cmd::Credits => println!("{CREDITS}"),
+        Cmd::Uri { url } => match koko_core::uri::parse(&url)? {
+            koko_core::uri::Action::InstallModrinth { instance, project } => {
+                add_modrinth(&layout, &settings, &instance, &project).await?
+            }
+        },
         Cmd::Update => {
             let r = koko_core::update::check(&downloader(&settings)?, env!("CARGO_PKG_VERSION"))
                 .await?;
@@ -536,31 +543,41 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
             }
         }
         ModsCmd::Add { instance, project } => {
-            let inst = find(layout, &instance)?;
-            let loader = match inst.config.loader.kind {
-                LoaderKind::Vanilla => return Err("this instance has no mod loader".into()),
-                k => k.label().to_lowercase(),
-            };
-            let have: std::collections::BTreeSet<String> = Default::default();
-            let dl = downloader(settings)?;
-            let m = koko_core::modrinth::Modrinth::new(dl.clone());
-            let plan = m
-                .plan_install(&project, &loader, &inst.config.mc_version, &have)
-                .await?;
-            let jobs = plan.iter().map(|p| p.job(&inst.mods_dir())).collect();
-            dl.run(jobs, None).await?;
-            for p in plan {
-                println!(
-                    "installed {}{}",
-                    p.filename,
-                    if p.is_dependency {
-                        " (needed by it)"
-                    } else {
-                        ""
-                    }
-                );
-            }
+            add_modrinth(layout, settings, &instance, &project).await?
         }
+    }
+    Ok(())
+}
+
+async fn add_modrinth(
+    layout: &Layout,
+    settings: &Settings,
+    instance: &str,
+    project: &str,
+) -> R<()> {
+    let inst = find(layout, instance)?;
+    let loader = match inst.config.loader.kind {
+        LoaderKind::Vanilla => return Err("this instance has no mod loader".into()),
+        k => k.label().to_lowercase(),
+    };
+    let have: std::collections::BTreeSet<String> = Default::default();
+    let dl = downloader(settings)?;
+    let m = koko_core::modrinth::Modrinth::new(dl.clone());
+    let plan = m
+        .plan_install(project, &loader, &inst.config.mc_version, &have)
+        .await?;
+    let jobs = plan.iter().map(|p| p.job(&inst.mods_dir())).collect();
+    dl.run(jobs, None).await?;
+    for p in plan {
+        println!(
+            "installed {}{}",
+            p.filename,
+            if p.is_dependency {
+                " (needed by it)"
+            } else {
+                ""
+            }
+        );
     }
     Ok(())
 }

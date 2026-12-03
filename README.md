@@ -28,7 +28,12 @@ koko mods add demo sodium
 koko launch demo
 koko worlds demo
 koko backup demo "My World"
+
+koko mods bisect start demo   # find which mod breaks a launch
+koko update                   # is there a newer Koko Launcher?
 ```
+
+Linux packages register `koko://` links with the desktop: `koko://modrinth/<instance>/<project>` installs a mod from the file manager or browser.
 
 Sign in with a Microsoft account that owns Minecraft, using the device code flow.
 
