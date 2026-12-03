@@ -612,10 +612,15 @@ impl App {
             Msg::Created(r) => {
                 self.busy = false;
                 match r {
-                    Ok(_) => {
+                    Ok(inst) => {
+                        let id = inst.id.clone();
                         self.instances = load_instances(&self.layout);
                         self.refresh_inst_icons();
-                        self.selected = self.instances.len().checked_sub(1);
+                        self.selected = self
+                            .instances
+                            .iter()
+                            .position(|i| i.id == id)
+                            .or_else(|| self.instances.len().checked_sub(1));
                         self.creating = false;
                         self.new_bedrock = false;
                         self.new_name.clear();
