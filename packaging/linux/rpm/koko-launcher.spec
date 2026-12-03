@@ -8,7 +8,7 @@ License:        MIT
 URL:            https://github.com/74mdi/koko-launcher
 Vendor:         7amdi
 Packager:       7amdi <https://7amdi.is-a.dev>
-ExclusiveArch:  x86_64
+ExclusiveArch:  x86_64 aarch64
 Requires:       libxkbcommon
 Recommends:     libwayland-client
 Recommends:     libX11

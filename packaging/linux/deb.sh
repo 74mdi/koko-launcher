@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds koko-launcher_VERSION_amd64.deb. usage: deb.sh GUI CLI VERSION OUT.deb
+# Builds koko-launcher_VERSION_ARCH.deb (DEB_ARCH, default amd64; arm64 on ARM).
+# usage: [DEB_ARCH=arm64] deb.sh GUI CLI VERSION OUT.deb
 set -eu
 gui=$1 cli=$2 version=$3 out=$4
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +14,7 @@ Package: koko-launcher
 Version: $version
 Section: games
 Priority: optional
-Architecture: amd64
+Architecture: ${DEB_ARCH:-amd64}
 Depends: libc6, libxkbcommon0
 Recommends: libwayland-client0, libx11-6, libgl1, libvulkan1
 Installed-Size: $size

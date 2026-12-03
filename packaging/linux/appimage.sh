@@ -9,4 +9,6 @@ id=dev.koko.KokoLauncher
 cp "$app/usr/share/applications/$id.desktop" "$app/"
 cp "$app/usr/share/icons/hicolor/256x256/apps/$id.png" "$app/"
 ln -s usr/bin/koko-launcher "$app/AppRun"
-ARCH=x86_64 appimagetool --appimage-extract-and-run "$app" "$out" 2>/dev/null || ARCH=x86_64 appimagetool "$app" "$out"
+ARCH="${APPIMAGE_ARCH:-$(uname -m)}"
+export ARCH
+appimagetool --appimage-extract-and-run "$app" "$out" 2>/dev/null || appimagetool "$app" "$out"

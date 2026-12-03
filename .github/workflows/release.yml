@@ -69,6 +69,51 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: dist/* }
 
+  linux-arm:
+    needs: version
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p koko-client -p koko-cli
+      - name: Bundle mcpelauncher (upstream arm64 build, not run by Koko's CI)
+        run: scripts/bundle-mcpelauncher.sh "$PWD/mcpe" arm64
+      - name: Stage binaries
+        run: |
+          mkdir -p dist
+          cp target/release/koko-launcher target/release/koko dist/
+          cp -a mcpe dist/mcpelauncher
+          cp THIRD-PARTY-NOTICES.md LICENSE NOTICE.md dist/
+          tar -C dist -czf "dist/koko-launcher-${{ needs.version.outputs.v }}-linux-aarch64.tar.gz" koko-launcher koko mcpelauncher THIRD-PARTY-NOTICES.md LICENSE NOTICE.md
+          rm -rf dist/koko-launcher dist/koko dist/mcpelauncher dist/THIRD-PARTY-NOTICES.md dist/LICENSE dist/NOTICE.md
+      - name: deb
+        run: |
+          sudo apt-get update && sudo apt-get install -y fakeroot rpm
+          DEB_ARCH=arm64 MCPE_DIR="$PWD/mcpe" packaging/linux/deb.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/koko-launcher_${{ needs.version.outputs.v }}_arm64.deb"
+      - name: rpm
+        run: |
+          export MCPE_DIR="$PWD/mcpe"
+          v="${{ needs.version.outputs.v }}"
+          rpmbuild -bb --define "_topdir $PWD/rpmtop" --define "kokogui $PWD/target/release/koko-launcher" --define "kokocli $PWD/target/release/koko" --define "kokover ${v//-/.}" --define "kokodir $PWD/packaging/linux" packaging/linux/rpm/koko-launcher.spec
+          cp rpmtop/RPMS/aarch64/*.rpm dist/
+      - name: AppImage
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-aarch64.AppImage
+          chmod +x appimagetool
+          MCPE_DIR="$PWD/mcpe" PATH="$PWD:$PATH" APPIMAGE_ARCH=aarch64 packaging/linux/appimage.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/Koko_Launcher-${{ needs.version.outputs.v }}-aarch64.AppImage"
+      - name: Package test (native arm64 run)
+        run: |
+          cp "dist/koko-launcher_${{ needs.version.outputs.v }}_arm64.deb" /tmp/
+          mkdir -p /tmp/root && dpkg-deb -x /tmp/koko-launcher_*_arm64.deb /tmp/root
+          /tmp/root/usr/bin/koko --version | grep -q "${{ needs.version.outputs.v }}"
+          /tmp/root/usr/bin/koko doctor > /dev/null
+          test -x /tmp/root/usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-client
+          test ! -e /tmp/root/usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-ui-qt
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-arm, path: dist/* }
+
   windows:
     needs: version
     runs-on: windows-latest
@@ -114,7 +159,7 @@ jobs:
         with: { name: macos, path: dist/* }
 
   publish:
-    needs: [version, linux, windows, macos]
+    needs: [version, linux, linux-arm, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

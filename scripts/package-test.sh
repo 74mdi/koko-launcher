@@ -2,23 +2,31 @@
 # Package install test: downloads a released .deb, extracts it into a clean
 # root and checks the binaries run, the desktop file validates and the
 # metainfo is well-formed XML.
-# usage: scripts/package-test.sh v0.1.1
+# usage: scripts/package-test.sh v0.1.1 [amd64|arm64]
+# The arm64 deb is only run when this machine is arm64; otherwise its files are checked without executing it.
 set -eu
 TAG="${1:?usage: scripts/package-test.sh <tag>}"
 VER="${TAG#v}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-DEB="koko-launcher_${VER}_amd64.deb"
+DEB_ARCH="${2:-amd64}"
+DEB="koko-launcher_${VER}_${DEB_ARCH}.deb"
+case "$(uname -m)" in x86_64) HOST=amd64 ;; aarch64|arm64) HOST=arm64 ;; *) HOST=other ;; esac
 echo "downloading $DEB ($TAG)"
 curl -fsSL -o "$WORK/p.deb" "https://github.com/74mdi/koko-launcher/releases/download/$TAG/$DEB"
 
 dpkg-deb -x "$WORK/p.deb" "$WORK/root"
 
-"$WORK/root/usr/bin/koko" --version | grep -q "$VER"
-echo "ok: koko --version reports $VER"
-"$WORK/root/usr/bin/koko" doctor >/dev/null
-echo "ok: koko doctor runs"
+if [ "$HOST" = "$DEB_ARCH" ]; then
+  "$WORK/root/usr/bin/koko" --version | grep -q "$VER"
+  echo "ok: koko --version reports $VER"
+  "$WORK/root/usr/bin/koko" doctor >/dev/null
+  echo "ok: koko doctor runs"
+else
+  file "$WORK/root/usr/bin/koko" | grep -qi "$( [ "$DEB_ARCH" = arm64 ] && echo aarch64 || echo x86-64)"
+  echo "ok: koko is a $DEB_ARCH binary (not run on this $HOST machine)"
+fi
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$WORK/root/usr/share/applications/dev.koko.KokoLauncher.desktop"
