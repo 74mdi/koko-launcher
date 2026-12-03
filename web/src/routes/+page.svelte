@@ -13,7 +13,10 @@
 <h2>what it does</h2>
 <ul>
   <li>Instances for vanilla, Fabric, Quilt, Forge and NeoForge.</li>
-  <li>Mods from Modrinth, and from CurseForge with your own API key.</li>
+  <li>Mods, modpacks and shaders from Modrinth with icons and readme pages, and from CurseForge with your own API key.</li>
+  <li>One-click modpack installs: a Modrinth pack becomes a new instance.</li>
+  <li>Bedrock Edition on Linux through the external mcpelauncher project (needs the game bought on Google Play).</li>
+  <li>Per-instance icons on the instance cards.</li>
   <li>Import Prism and MultiMC instances, Modrinth packs and CurseForge pack zips.</li>
   <li>Java runtimes found or downloaded per Minecraft version.</li>
   <li>World backups, screenshots list, server status.</li>
