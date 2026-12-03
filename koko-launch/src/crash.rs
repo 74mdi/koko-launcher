@@ -11,6 +11,14 @@ pub enum CrashKind {
     JvmCrash,
     MixinFailure,
     WrongGameVersion,
+    WaylandWindow,
+    MissingNativeLibrary,
+    DiskFull,
+    CorruptFile,
+    PermissionDenied,
+    PortInUse,
+    OldOpenGl,
+    LoaderTooOld,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +134,78 @@ pub fn analyze(log: &str) -> Vec<CrashHint> {
             advice: "Try another Java build from Settings, drop custom JVM flags, and update graphics drivers. The hs_err file in the game folder has the details.".into(),
         });
     }
+    if (has("GLFW error") || has("Failed to initialize GLFW"))
+        && (has("Wayland") || has("wayland") || has("WAYLAND"))
+    {
+        out.push(CrashHint {
+            kind: CrashKind::WaylandWindow,
+            title: "The window could not open on Wayland".into(),
+            advice: "Run the game through XWayland: koko launch-options <instance> --force-x11 on. If that does not help, update your graphics driver.".into(),
+        });
+    }
+    if has("UnsatisfiedLinkError")
+        || has("Failed to locate library")
+        || has("cannot open shared object file")
+    {
+        out.push(CrashHint {
+            kind: CrashKind::MissingNativeLibrary,
+            title: "A system library is missing".into(),
+            advice: "The line with 'cannot open shared object file' or 'Failed to locate library' names it. Install that package with your system package manager, or switch the instance's Java to one that bundles it.".into(),
+        });
+    }
+    if has("No space left on device") || has("There is not enough space on the disk") {
+        out.push(CrashHint {
+            kind: CrashKind::DiskFull,
+            title: "The disk is full".into(),
+            advice: "Free some space on the drive that holds the Koko data folder (koko clean can remove unused libraries and old logs), then try again.".into(),
+        });
+    }
+    if has("ZipException")
+        || has("zip END header not found")
+        || has("Not in GZIP format")
+        || has("error in opening zip file")
+    {
+        out.push(CrashHint {
+            kind: CrashKind::CorruptFile,
+            title: "A game or mod file is damaged".into(),
+            advice: "A jar or world file is incomplete. Remove the mod named in the error and add it again, or delete the instance's libraries so they download fresh.".into(),
+        });
+    }
+    if has("AccessDeniedException") || has("Permission denied") {
+        out.push(CrashHint {
+            kind: CrashKind::PermissionDenied,
+            title: "A file could not be opened".into(),
+            advice: "The game was not allowed to read or write a file. Check that the instance folder belongs to your user and is not open in another program or locked by antivirus.".into(),
+        });
+    }
+    if has("Address already in use") || has("BindException") {
+        out.push(CrashHint {
+            kind: CrashKind::PortInUse,
+            title: "A network port is already in use".into(),
+            advice: "Another copy of the game or a server is using the port. Close it, or pick a different port in server.properties.".into(),
+        });
+    }
+    if has("OpenGL 3.2 is required")
+        || has("requires OpenGL")
+        || has("GL_VERSION") && has("is not supported")
+        || has("Unsupported OpenGL")
+    {
+        out.push(CrashHint {
+            kind: CrashKind::OldOpenGl,
+            title: "Your graphics driver is too old for this version".into(),
+            advice: "This Minecraft version needs OpenGL 3.2 or newer. Update the graphics driver. In a virtual machine, enable 3D acceleration.".into(),
+        });
+    }
+    if has("requires version") && has("of fabricloader")
+        || has("Fabric Loader") && has("is too old")
+        || has("requires fabric-loader")
+    {
+        out.push(CrashHint {
+            kind: CrashKind::LoaderTooOld,
+            title: "The mod loader is too old for a mod".into(),
+            advice: "Update the loader version in the instance settings, or use an older build of the mod.".into(),
+        });
+    }
     out
 }
 
@@ -135,6 +215,54 @@ mod tests {
 
     fn kinds(log: &str) -> Vec<CrashKind> {
         analyze(log).into_iter().map(|h| h.kind).collect()
+    }
+
+    #[test]
+    fn newer_kinds_each_fire_on_their_own_log() {
+        let cases = [
+            (
+                "GLFW error 65544: Wayland: The platform does not provide the window position",
+                CrashKind::WaylandWindow,
+            ),
+            (
+                "java.lang.UnsatisfiedLinkError: libopenal.so: cannot open shared object file",
+                CrashKind::MissingNativeLibrary,
+            ),
+            (
+                "java.io.IOException: No space left on device",
+                CrashKind::DiskFull,
+            ),
+            (
+                "java.util.zip.ZipException: zip END header not found",
+                CrashKind::CorruptFile,
+            ),
+            (
+                "java.nio.file.AccessDeniedException: /x/options.txt",
+                CrashKind::PermissionDenied,
+            ),
+            (
+                "java.net.BindException: Address already in use",
+                CrashKind::PortInUse,
+            ),
+            ("Unsupported OpenGL version", CrashKind::OldOpenGl),
+            (
+                "Mod 'x' requires version 0.15 or later of fabricloader",
+                CrashKind::LoaderTooOld,
+            ),
+        ];
+        for (log, want) in cases {
+            assert!(kinds(log).contains(&want), "{log}");
+        }
+    }
+
+    #[test]
+    fn wayland_hint_names_the_fix_command() {
+        let h = analyze("GLFW error 65544: Wayland: failed");
+        let w = h
+            .iter()
+            .find(|h| h.kind == CrashKind::WaylandWindow)
+            .unwrap();
+        assert!(w.advice.contains("--force-x11 on"));
     }
 
     #[test]

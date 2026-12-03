@@ -157,10 +157,13 @@ mod tests {
         env.insert("KOKO_T".to_string(), "yes".to_string());
         spawn(&sh("echo out-$KOKO_T; echo err >&2; exit 3"), &env, tx).unwrap();
         let ev = collect(rx).await;
-        assert!(ev.contains(&Event::Line {
-            stream: Stream::Stdout,
-            text: "out-yes".into()
-        }));
+        assert!(
+            ev.contains(&Event::Line {
+                stream: Stream::Stdout,
+                text: "out-yes".into()
+            }),
+            "events: {ev:?}"
+        );
         assert!(ev.contains(&Event::Line {
             stream: Stream::Stderr,
             text: "err".into()

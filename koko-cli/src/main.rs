@@ -183,7 +183,11 @@ enum Cmd {
     /// Show what an instance is made of: Minecraft, loader, Java, memory and hooks.
     Components { instance: String },
     /// Scan the newest log and crash report for known problems and how to fix them.
-    Analyze { instance: String },
+    Analyze {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Pin what an instance runs to koko.lock.json. Add --verify to compare.
     Lock {
         instance: String,
@@ -785,7 +789,7 @@ async fn run(cli: Cli) -> R<()> {
                 );
             }
         }
-        Cmd::Analyze { instance } => {
+        Cmd::Analyze { instance, json } => {
             let inst = find(&layout, &instance)?;
             let mut text = String::new();
             for l in koko_core::logs::list_logs(&inst).iter().take(1) {
@@ -808,12 +812,46 @@ async fn run(cli: Cli) -> R<()> {
                 }
             }
             let findings = koko_core::crashes::analyze(&text);
-            if findings.is_empty() {
+            // The launch crate knows a few more causes (Wayland, missing libraries, full disk, ...).
+            use koko_launch::crash::CrashKind as K;
+            let extra: Vec<_> = koko_launch::crash::analyze(&text)
+                .into_iter()
+                .filter(|h| {
+                    matches!(
+                        h.kind,
+                        K::WaylandWindow
+                            | K::MissingNativeLibrary
+                            | K::DiskFull
+                            | K::CorruptFile
+                            | K::PermissionDenied
+                            | K::PortInUse
+                            | K::OldOpenGl
+                            | K::LoaderTooOld
+                    )
+                })
+                .collect();
+            if json {
+                let mut rows: Vec<serde_json::Value> = findings
+                    .iter()
+                    .map(|f| serde_json::json!({"rule": f.rule, "fix": f.fix, "evidence": f.evidence}))
+                    .collect();
+                rows.extend(
+                    extra
+                        .iter()
+                        .map(|h| serde_json::json!({"rule": h.title, "fix": h.advice})),
+                );
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+                return Ok(());
+            }
+            if findings.is_empty() && extra.is_empty() {
                 println!("no known crash patterns in the newest logs");
             }
             for f in findings {
                 println!("{}: {}", f.rule, f.fix);
                 println!("   evidence: {}", f.evidence);
+            }
+            for h in extra {
+                println!("{}: {}", h.title, h.advice);
             }
         }
         Cmd::Components { instance } => {

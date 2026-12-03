@@ -316,3 +316,9 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Already present before this: Java auto-pick by required major with managed Adoptium download, memory suggestion (UI), JVM presets (performance, modded), free-form wrapper string.
 - Memory auto-tune now applies at launch when the instance has no max memory (compile and gate only; the formula is unit tested, the launch path is not exercised).
 - Not done: UI controls for tools and X11, system-GLFW Wayland path.
+
+## Crash analyzer (Phase 1 item 6)
+- koko-launch analyzer gained 8 kinds: Wayland window failure (points to `koko launch-options --force-x11 on`), missing native library, disk full, corrupt jar/zip, permission denied, port in use, OpenGL too old, loader too old.
+- `koko analyze <instance> [--json]` now shows both analyzers' findings. Unit tested: each new kind on a sample log line, and the Wayland advice text. CLI run by hand on a fake log.
+- Not tested: against real crash logs from those failure modes (the patterns are from known Java/GLFW/JVM message text, not captured from this machine).
+- The koko-launch flaky test now prints the received events when it fails, to find the cause next time.
