@@ -77,6 +77,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ModsCmd,
     },
+    /// List reclaimable disk space. Add --apply to delete it.
+    Clean {
+        #[arg(long)]
+        apply: bool,
+    },
     /// Handle a koko:// link, as registered with the desktop.
     Uri { url: String },
     /// Import a Prism or MultiMC instance folder, a .mrpack, or a CurseForge pack zip.
@@ -196,6 +201,31 @@ async fn run(cli: Cli) -> R<()> {
     let settings = Settings::load(&layout.settings_file())?;
     match cli.cmd {
         Cmd::Credits => println!("{CREDITS}"),
+        Cmd::Clean { apply } => {
+            let list = koko_core::clean::candidates(&layout);
+            if list.is_empty() {
+                println!("nothing to reclaim");
+            } else {
+                let total: u64 = list.iter().map(|c| c.bytes).sum();
+                for c in &list {
+                    println!(
+                        "{:>10.1} MB  {}  ({})",
+                        c.bytes as f64 / 1e6,
+                        c.path.display(),
+                        c.why
+                    );
+                }
+                if apply {
+                    let freed = koko_core::clean::apply(&list)?;
+                    println!("freed {:.1} MB", freed as f64 / 1e6);
+                } else {
+                    println!(
+                        "{:.1} MB can go. Run with --apply to delete.",
+                        total as f64 / 1e6
+                    );
+                }
+            }
+        }
         Cmd::Uri { url } => match koko_core::uri::parse(&url)? {
             koko_core::uri::Action::InstallModrinth { instance, project } => {
                 add_modrinth(&layout, &settings, &instance, &project).await?

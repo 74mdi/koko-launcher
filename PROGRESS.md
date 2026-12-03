@@ -142,3 +142,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - fuzz/ (cargo-fuzz, nightly): three parsers fuzzed 30 s each with zero crashes - parse_version_output (3.33M execs), servers::parse_status (942K execs), instance.cfg TOML (311K execs). Run with `cargo +nightly fuzz run <target>`.
 - scripts/package-test.sh <tag>: downloads the released .deb, extracts to a clean root, checks koko --version/doctor run, desktop-file-validate passes, metainfo is well-formed XML, and all expected files exist. Ran green against v0.1.1.
 - Status: tested (deb content + run, not a real dpkg install on a clean system).
+
+## 2026-12-03 ~02:31 UTC - disk cleaner (tested)
+- koko_core::clean finds version folders no instance uses (loader profile folders are kept) and mod-update snapshots older than the newest per instance. `koko clean` lists with reasons, `--apply` deletes. Nothing an instance references is ever listed.
+- Unit test covers both kinds plus the keep cases. Tested live: listed and removed an orphan 1.16.5 version folder in the demo data dir.
+- Status: tested. CLI only.
