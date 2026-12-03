@@ -292,6 +292,19 @@ enum Cmd {
     },
     /// Print a shell completion script: bash, zsh, fish, elvish or powershell.
     Completions { shell: clap_complete::Shell },
+    /// Share a log on mclo.gs, only when you say so. Shows the redacted text first; --yes uploads it.
+    LogsShare {
+        instance: String,
+        /// Which file, as numbered by `koko logs --list` (0 is the newest).
+        #[arg(long, default_value_t = 0)]
+        file: usize,
+        /// Last N lines to share.
+        #[arg(long, default_value_t = 2000)]
+        tail: usize,
+        /// Upload now. Without this, nothing leaves the machine.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Check a server.
     Ping { address: String },
     /// List the worlds in an instance.
@@ -1095,6 +1108,45 @@ async fn run(cli: Cli) -> R<()> {
                     koko_core::lockfile::path(&inst).display(),
                     n
                 );
+            }
+        }
+        Cmd::LogsShare {
+            instance,
+            file,
+            tail,
+            yes,
+        } => {
+            let inst = find(&layout, &instance)?;
+            let logs = koko_core::logs::list_logs(&inst);
+            let f = logs
+                .get(file)
+                .ok_or("no such log file; see `koko logs <instance> --list`")?;
+            let raw = koko_core::logs::read_log_tail(&f.path, 4 << 20, tail)?;
+            let home = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .ok();
+            let user = std::env::var("USER")
+                .or_else(|_| std::env::var("USERNAME"))
+                .ok();
+            let (text, n) = koko_core::share::redact(&raw, home.as_deref(), user.as_deref());
+            println!(
+                "{} lines, {n} private item(s) removed (paths, tokens, e-mails, public IPs).",
+                text.lines().count()
+            );
+            if !yes {
+                println!("--- first lines of what would be sent ---");
+                for l in text.lines().take(15) {
+                    println!("{l}");
+                }
+                println!("--- nothing was uploaded. To send it to https://mclo.gs (anyone with the link can read it): re-run with --yes ---");
+            } else {
+                let url = koko_core::share::upload(
+                    &downloader(&settings)?,
+                    koko_core::share::ENDPOINT,
+                    &text,
+                )
+                .await?;
+                println!("shared: {url}");
             }
         }
         Cmd::Logs {

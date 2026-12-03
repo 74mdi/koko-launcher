@@ -32,6 +32,7 @@ pub mod serverlist;
 pub mod servers;
 pub mod service;
 pub mod settings;
+pub mod share;
 pub mod shortcut;
 pub mod skins;
 pub mod tune;

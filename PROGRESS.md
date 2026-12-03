@@ -398,3 +398,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 2: distribution manifests (first pass)
 - `scripts/gen-manifests.sh` (winget, Scoop, Homebrew cask) with real hashes from a release, plus `flake.nix`. Hash output checked against a real download of the v0.1.9 zip. NOT linted or installed with winget/scoop/brew, flake NOT built (no Nix here), nothing submitted anywhere. See docs/packaging.md. AppImage update info and a Flathub submission are not done.
+
+## Phase 2 extras: opt-in log sharing
+- `koko logs-share <inst> [--file N] [--tail N] [--yes]`. Without `--yes` nothing is sent: it prints how many private items it removed and the first lines of the redacted text. Redaction (unit tested): home folder, user name in paths, --accessToken and similar values, JWTs, e-mail addresses, public IPv4 addresses.
+- TESTED FOR REAL against https://mclo.gs with a synthetic two-line log (the raw copy came back with the path and e-mail replaced). Real game logs were never uploaded. No GUI button yet. Nothing is ever shared automatically.
+- Redaction is best effort: server names, world names and player names in a log are not removed. The command says that anyone with the link can read the log.
