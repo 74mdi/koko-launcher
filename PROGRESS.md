@@ -292,3 +292,10 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - CLI: `koko account list|add-offline|use|rename|remove`, each with `--json`; old `offline` and `accounts` kept as hidden aliases. Run on a clean data dir (**tested**). Found and fixed a panic: removing an account called the keychain from inside the async runtime.
 - UI: Account page has add, use, rename and remove rows and a plain note about online servers and Realms. **Compile + clippy only until a window run is captured.**
 - `koko launch` now builds the offline session itself (it used to demand a Microsoft token): real vanilla 1.21.4 launched as "Alex" with no Microsoft account and reached the Minecraft title screen under Xvfb (**tested**, screenshot). UI Account page run in a real window (**tested**, first add). Not tested: a launch with the network unplugged, joining an offline-mode server.
+
+## Keychain fallback (Phase 1 item 2, part 1)
+- Tokens go to the OS keychain first. If it is missing or fails, they go to `secrets.enc` (ChaCha20-Poly1305), key = HKDF(machine-id, random 0600 `secrets.key`).
+- Keyring calls now run on their own thread, so they cannot panic inside tokio.
+- Unit tested: round trip, tamper detection, missing key message, file modes. Not tested: a real Secret Service/Keychain/Credential Manager.
+- Honest limit: the fallback only protects a copied data folder. Another process running as the same user can read both files.
+- Still to do: mocked device-code and refresh tests (no Azure client ID yet).
