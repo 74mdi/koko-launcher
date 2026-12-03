@@ -68,12 +68,12 @@ jobs:
           v="${{ needs.version.outputs.v }}"
           mkdir -p /tmp/rpmroot && cd /tmp/rpmroot && rpm2cpio "$GITHUB_WORKSPACE"/dist/koko-launcher-*.rpm | cpio -idm --quiet
           ./usr/bin/koko --version | grep -q "${v//-/.}\|$v"
-          ./usr/bin/koko doctor > /dev/null
+          rc=0; ./usr/bin/koko doctor || rc=$?; test $rc -le 1  # 1 = a check failed (a bare runner has no GL), more = crash
           echo "rpm: koko runs"
           cd /tmp && cp "$GITHUB_WORKSPACE/dist/Koko_Launcher-$v-x86_64.AppImage" app.AppImage && chmod +x app.AppImage
           ./app.AppImage --appimage-extract > /dev/null
           ./squashfs-root/usr/bin/koko --version | grep -q "$v"
-          ./squashfs-root/usr/bin/koko doctor > /dev/null
+          rc=0; ./squashfs-root/usr/bin/koko doctor || rc=$?; test $rc -le 1  # 1 = a check failed (a bare runner has no GL), more = crash
           echo "AppImage: extracted koko runs"
           flatpak install --user -y --noninteractive "$GITHUB_WORKSPACE/dist/koko-launcher-$v.flatpak"
           flatpak run --command=koko dev.koko.KokoLauncher --version | grep -q "$v"
@@ -123,7 +123,7 @@ jobs:
           cp "dist/koko-launcher_${{ needs.version.outputs.v }}_arm64.deb" /tmp/
           mkdir -p /tmp/root && dpkg-deb -x /tmp/koko-launcher_*_arm64.deb /tmp/root
           /tmp/root/usr/bin/koko --version | grep -q "${{ needs.version.outputs.v }}"
-          /tmp/root/usr/bin/koko doctor > /dev/null
+          rc=0; /tmp/root/usr/bin/koko doctor || rc=$?; test $rc -le 1  # 1 = a check failed (a bare runner has no GL), more = crash
           test -x /tmp/root/usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-client
           test ! -e /tmp/root/usr/lib/koko-launcher/mcpelauncher/usr/bin/mcpelauncher-ui-qt
       - uses: actions/upload-artifact@v4

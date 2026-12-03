@@ -468,7 +468,7 @@ pub fn bedrock_extra(layout: &Layout) -> Vec<Check> {
             out.push(if miss.is_empty() {
                 check("bedrock libs", Level::Ok, "every library the client needs was found", "")
             } else {
-                check("bedrock libs", Level::Fail, format!("missing {}", miss.join(", ")), "Install these libraries with your package manager (names are usually lib<name> or lib<name>-dev)")
+                check("bedrock libs", if has_inst { Level::Fail } else { Level::Warn }, format!("missing {}", miss.join(", ")), "Install these libraries with your package manager (names are usually lib<name> or lib<name>-dev)")
             });
         }
     }
