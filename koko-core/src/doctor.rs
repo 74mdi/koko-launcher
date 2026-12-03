@@ -213,10 +213,44 @@ pub fn corrupt_mods(layout: &Layout) -> Check {
     }
 }
 
+/// Graphics cards visible under /sys/class/drm, or a hint when none are.
+pub fn gpu() -> Check {
+    let drm = Path::new("/sys/class/drm");
+    let mut names = Vec::new();
+    if let Ok(rd) = fs::read_dir(drm) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            // card0, card1, ... (skip card0-DP-1 style connector entries)
+            if n.starts_with("card") && n[4..].chars().all(|c| c.is_ascii_digit()) {
+                let uevent = e.path().join("device/uevent");
+                if let Ok(text) = fs::read_to_string(uevent) {
+                    let driver = text
+                        .lines()
+                        .find_map(|l| l.strip_prefix("DRIVER="))
+                        .unwrap_or("unknown");
+                    names.push(format!("{n} ({driver})"));
+                }
+            }
+        }
+    }
+    names.sort();
+    if names.is_empty() {
+        check(
+            "gpu",
+            Level::Warn,
+            "no graphics card visible",
+            "The game needs working GPU drivers. On a VM or server this warning is expected.",
+        )
+    } else {
+        check("gpu", Level::Ok, names.join(", "), "")
+    }
+}
+
 pub async fn run_all(layout: &Layout, dl: &Downloader) -> Vec<Check> {
     vec![
         data_dir(layout),
         disk_space(layout),
+        gpu(),
         instances(layout),
         corrupt_mods(layout),
         java_installs(layout).await,
@@ -234,6 +268,12 @@ mod tests {
         let c = data_dir(&Layout::new(t.path().to_path_buf()));
         assert_eq!(c.level, Level::Ok);
         assert!(!t.path().join(".koko-write-test").exists());
+    }
+
+    #[test]
+    fn gpu_check_runs_and_says_something() {
+        let c = gpu();
+        assert!(!c.detail.is_empty());
     }
 
     #[test]

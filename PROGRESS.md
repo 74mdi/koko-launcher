@@ -147,3 +147,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - koko_core::clean finds version folders no instance uses (loader profile folders are kept) and mod-update snapshots older than the newest per instance. `koko clean` lists with reasons, `--apply` deletes. Nothing an instance references is ever listed.
 - Unit test covers both kinds plus the keep cases. Tested live: listed and removed an orphan 1.16.5 version folder in the demo data dir.
 - Status: tested. CLI only.
+
+## 2026-12-03 ~02:32 UTC - doctor gpu check (tested)
+- koko doctor now lists graphics cards from /sys/class/drm with their driver, and warns (with an "expected on a VM" hint) when none is visible.
+- Tested live: sandbox correctly reports "no graphics card visible" as a warning.
+- Status: tested.
