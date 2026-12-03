@@ -16,6 +16,7 @@ pub mod curseforge;
 pub mod doctor;
 pub mod export;
 pub mod forge;
+pub mod ftb;
 pub mod install;
 pub mod instance;
 pub mod java;

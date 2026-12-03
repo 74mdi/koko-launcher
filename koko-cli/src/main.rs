@@ -608,7 +608,7 @@ enum Cmd {
     Uri { url: String },
     /// Import a Prism or MultiMC instance folder, a .mrpack, or a CurseForge pack zip.
     Import { path: PathBuf },
-    /// Update a pack instance from a newer .mrpack: show the diff, keep your changes. Add --apply to do it.
+    /// Update a pack instance from a newer .mrpack, or ftb:PACKID[:VERSIONID]: show the diff, keep your changes. Add --apply to do it.
     PackUpdate {
         instance: String,
         pack: PathBuf,
@@ -1698,6 +1698,28 @@ async fn run(cli: Cli) -> R<()> {
             }
         }
         Cmd::Mods { cmd } => mods(&layout, &settings, cmd).await?,
+        Cmd::Import { path } if path.to_str().is_some_and(|s| s.starts_with("ftb:")) => {
+            let (id, ver) = koko_core::ftb::parse_ref(path.to_str().unwrap_or(""))
+                .ok_or("use ftb:PACKID or ftb:PACKID:VERSIONID")?;
+            let (inst, no_url) =
+                koko_core::ftb::import(&downloader(&settings)?, &layout.instances(), id, ver, None)
+                    .await?;
+            println!(
+                "imported as {} ({} {})",
+                inst.id,
+                inst.config.mc_version,
+                inst.config.loader.kind.label()
+            );
+            if !no_url.is_empty() {
+                println!(
+                    "{} files have no download URL and were not installed:",
+                    no_url.len()
+                );
+                for p in no_url.iter().take(20) {
+                    println!("  {p}");
+                }
+            }
+        }
         Cmd::Import { path } => {
             let inst = if koko_core::mrpack::is_curseforge_pack(&path) {
                 let cf = koko_core::curseforge::CurseForge::new(
@@ -1726,7 +1748,14 @@ async fn run(cli: Cli) -> R<()> {
             json,
         } => {
             let mut inst = find(&layout, &instance)?;
-            let spec = koko_core::modpack::Spec::from_mrpack(&pack)?;
+            let spec = match pack.to_str().and_then(koko_core::ftb::parse_ref) {
+                Some((id, ver)) => {
+                    koko_core::ftb::fetch(&downloader(&settings)?, id, ver)
+                        .await?
+                        .spec
+                }
+                None => koko_core::modpack::Spec::from_mrpack(&pack)?,
+            };
             let plan = koko_core::modpack::plan(&inst, &spec)?;
             let mut backup = None;
             if apply {

@@ -385,7 +385,9 @@ pub async fn apply(
         .map(|p| (*p).clone())
         .collect();
     let result = async {
-        extract_some(&spec.pack, &game, &from_pack)?;
+        if !from_pack.is_empty() {
+            extract_some(&spec.pack, &game, &from_pack)?;
+        }
         dl.run(jobs, on_progress)
             .await
             .map_err(|e| CoreError::Invalid(e.to_string()))
