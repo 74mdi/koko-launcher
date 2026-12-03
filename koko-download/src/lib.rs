@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-use tokio_util::sync::CancellationToken;
+pub use tokio_util::sync::CancellationToken;
 
 /// Optional activity log: every URL the engine requests, so users can see
 /// exactly what the launcher talks to. Off until `set_activity_log` is called.
@@ -233,8 +233,39 @@ impl Verified {
     }
 }
 
+/// Pause and resume for a download run. Shared by every clone of a `Downloader`.
+/// Pausing takes effect before the next file and between chunks; a connection that sits idle
+/// for long may be closed by the server, in which case the retry resumes from the part file.
+#[derive(Default)]
+pub struct PauseGate {
+    paused: AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl PauseGate {
+    pub fn set(&self, paused: bool) {
+        self.paused.store(paused, Ordering::SeqCst);
+        if !paused {
+            self.notify.notify_waiters();
+        }
+    }
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+    async fn wait(&self) {
+        loop {
+            let n = self.notify.notified();
+            if !self.is_paused() {
+                return;
+            }
+            n.await;
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Downloader {
+    gate: Arc<PauseGate>,
     store: Option<PathBuf>,
     verified: Option<Arc<Verified>>,
     client: reqwest::Client,
@@ -258,6 +289,7 @@ impl Downloader {
             concurrency: concurrency.clamp(1, 64),
             attempts: 3,
             cancel: CancellationToken::new(),
+            gate: Arc::new(PauseGate::default()),
         })
     }
 
@@ -286,6 +318,17 @@ impl Downloader {
     /// Token that stops every running and queued job when cancelled.
     pub fn cancel_token(&self) -> CancellationToken {
         self.cancel.clone()
+    }
+
+    /// Use a pause gate owned by the caller, so a UI can pause this downloader.
+    pub fn with_gate(mut self, g: Arc<PauseGate>) -> Downloader {
+        self.gate = g;
+        self
+    }
+
+    /// Pause or resume this downloader's runs.
+    pub fn pause_gate(&self) -> Arc<PauseGate> {
+        self.gate.clone()
     }
 
     pub fn with_cancel(mut self, t: CancellationToken) -> Downloader {
@@ -401,6 +444,10 @@ impl Downloader {
             for attempt in 0..self.attempts {
                 if self.cancel.is_cancelled() {
                     return Err(DownloadError::Cancelled);
+                }
+                tokio::select! {
+                    _ = self.gate.wait() => {}
+                    _ = self.cancel.cancelled() => return Err(DownloadError::Cancelled),
                 }
                 if attempt > 0 {
                     let wait = Duration::from_millis(250 * (1 << attempt.min(5)));
@@ -550,6 +597,10 @@ impl Downloader {
         }
         let mut body = resp.bytes_stream();
         loop {
+            tokio::select! {
+                _ = self.gate.wait() => {}
+                _ = self.cancel.cancelled() => return Err(DownloadError::Cancelled),
+            }
             let next = tokio::select! {
                 n = body.next() => n,
                 _ = self.cancel.cancelled() => return Err(DownloadError::Cancelled),

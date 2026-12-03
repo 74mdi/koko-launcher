@@ -137,6 +137,10 @@ enum Msg {
     GoFullscreen,
     Go(Page),
     SetupImport(usize),
+    TaskPause,
+    TaskCancel,
+    TaskRetry,
+    TaskDismiss,
     SetupFinish,
     Pick(usize),
     Tab(Tab),
@@ -288,6 +292,7 @@ struct App {
     login: Option<DeviceCode>,
     offline_name: String,
     found_launchers: Vec<koko_core::setup::Found>,
+    task: Option<TaskCtl>,
     apk_path: String,
     discord_id: String,
     presence: Option<std::sync::mpsc::Sender<crate::presence::Cmd>>,
@@ -327,6 +332,14 @@ struct App {
     palette_open: bool,
     palette_query: String,
     palette_sel: usize,
+}
+
+/// The running launch or download, shown in the tasks bar so it can be paused, cancelled or retried.
+struct TaskCtl {
+    title: String,
+    gate: Arc<koko_download::PauseGate>,
+    token: koko_download::CancellationToken,
+    failed: Option<String>,
 }
 
 fn load_instances(layout: &Layout) -> Vec<Instance> {
@@ -413,6 +426,7 @@ impl App {
             login: None,
             offline_name: String::new(),
             found_launchers: koko_core::setup::detect(),
+            task: None,
             apk_path: String::new(),
             discord_id,
             presence: None,
@@ -882,7 +896,30 @@ impl App {
                 self.refresh_inst_icons();
                 return restore;
             }
+            Msg::TaskPause => {
+                if let Some(t) = &self.task {
+                    t.gate.set(!t.gate.is_paused());
+                }
+            }
+            Msg::TaskCancel => {
+                if let Some(t) = &self.task {
+                    t.gate.set(false);
+                    t.token.cancel();
+                }
+            }
+            Msg::TaskDismiss => self.task = None,
+            Msg::TaskRetry => {
+                self.task = None;
+                return self.launch();
+            }
             Msg::LaunchFailed(e) => {
+                if let Some(t) = &mut self.task {
+                    t.failed = Some(if t.token.is_cancelled() {
+                        "cancelled".to_string()
+                    } else {
+                        e.clone()
+                    });
+                }
                 if let Some(tx) = &self.presence {
                     let _ = tx.send(crate::presence::Cmd::Stop);
                 }
@@ -1178,6 +1215,7 @@ impl App {
                 self.save_settings();
             }
             Msg::GameStarted => {
+                self.task = None;
                 return match self.settings.on_game_launch.as_str() {
                     "minimize" => {
                         self.minimized_for_game = true;
@@ -1643,6 +1681,14 @@ impl App {
         self.running = true;
         self.log.clear();
         self.note = None;
+        let gate = Arc::new(koko_download::PauseGate::default());
+        let token = koko_download::CancellationToken::new();
+        self.task = Some(TaskCtl {
+            title: format!("launching {}", inst.config.name),
+            gate: gate.clone(),
+            token: token.clone(),
+            failed: None,
+        });
         if self.settings.discord_presence {
             let tx = self.presence.get_or_insert_with(crate::presence::spawn);
             let _ = tx.send(crate::presence::Cmd::Start {
@@ -1667,7 +1713,7 @@ impl App {
                     }
                 };
                 let dl = match service::downloader(&settings) {
-                    Ok(d) => d,
+                    Ok(d) => d.with_gate(gate).with_cancel(token),
                     Err(e) => {
                         let _ = out.send(Msg::LaunchFailed(e)).await;
                         return;
@@ -1953,6 +1999,9 @@ impl App {
                     .width(Fill)
                     .style(move |_| panel(p)),
             );
+        }
+        if let Some(t) = &self.task {
+            main = main.push(self.task_bar(p, t));
         }
         main = main.push(body);
         let base = container(row![
@@ -2934,6 +2983,53 @@ impl App {
         .spacing(design::SPACE_2)
         .max_width(480)
         .into()
+    }
+
+    fn task_bar<'a>(&'a self, p: &'static Palette, t: &'a TaskCtl) -> Element<'a, Msg> {
+        let mut r = row![].spacing(design::SPACE_2).align_y(iced::Center);
+        if let Some(why) = &t.failed {
+            r = r.push(
+                text(if why == "cancelled" {
+                    format!("{} cancelled", t.title)
+                } else {
+                    format!("{} failed: {why}", t.title)
+                })
+                .size(design::TEXT_BASE)
+                .color(p.ink)
+                .width(Fill),
+            );
+            r = r.push(btn(p, "retry", Kind::Primary, Some(Msg::TaskRetry)));
+            r = r.push(btn(p, "dismiss", Kind::Quiet, Some(Msg::TaskDismiss)));
+        } else {
+            let (d, n) = self.progress.unwrap_or((0, 0));
+            let state = if t.gate.is_paused() {
+                "paused"
+            } else {
+                "running"
+            };
+            r = r.push(
+                text(format!("{} ({state}, {d}/{n} files)", t.title))
+                    .size(design::TEXT_BASE)
+                    .color(p.ink)
+                    .width(Fill),
+            );
+            r = r.push(btn(
+                p,
+                if t.gate.is_paused() {
+                    "resume"
+                } else {
+                    "pause"
+                },
+                Kind::Quiet,
+                Some(Msg::TaskPause),
+            ));
+            r = r.push(btn(p, "cancel", Kind::Quiet, Some(Msg::TaskCancel)));
+        }
+        container(r)
+            .padding(design::SPACE_2)
+            .width(Fill)
+            .style(move |_| panel(p))
+            .into()
     }
 
     fn setup_view(&self, p: &'static Palette) -> Element<'_, Msg> {

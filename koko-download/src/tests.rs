@@ -294,3 +294,38 @@ async fn a_failed_run_does_not_poison_the_next_one() {
     .unwrap();
     assert_eq!(std::fs::read(dir.path().join("b.txt")).unwrap(), b"hello");
 }
+
+#[tokio::test]
+async fn pause_holds_the_run_until_resumed() {
+    let (base, _) = serve(vec![("/b", b"hello".to_vec())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap();
+    let gate = d.pause_gate();
+    gate.set(true);
+    let dest = dir.path().join("b.txt");
+    let job = Job::new(format!("{base}/b"), dest.clone());
+    let h = tokio::spawn(async move { d.run(vec![job], None).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!dest.exists(), "nothing is written while paused");
+    assert!(!h.is_finished());
+    gate.set(false);
+    h.await.unwrap().unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn cancel_works_while_paused() {
+    let (base, _) = serve(vec![("/b", b"hello".to_vec())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let d = Downloader::new(1, "koko-test").unwrap();
+    d.pause_gate().set(true);
+    let tok = d.cancel_token();
+    let job = Job::new(format!("{base}/b"), dir.path().join("b.txt"));
+    let h = tokio::spawn(async move { d.run(vec![job], None).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tok.cancel();
+    assert!(matches!(
+        h.await.unwrap().unwrap_err(),
+        DownloadError::Cancelled
+    ));
+}

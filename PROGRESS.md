@@ -466,3 +466,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Launcher-wide 1: first-run wizard
 - GUI welcome page and `koko setup`; docs/first-run.md. Tested as listed there. ATLauncher import not done: its API answered with a Cloudflare challenge from this sandbox, so it could not be checked.
+
+## Launcher-wide 3 (part): tasks bar with pause/cancel/retry for launches
+- See docs/tasks.md. Engine pause gate tested; GUI run for real. Not done: multi-task list, other operations, CLI twin.
