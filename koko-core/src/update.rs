@@ -13,6 +13,7 @@ fn latest_url() -> String {
 
 /// Where a release's files are downloaded from. `KOKO_UPDATE_BASE`
 /// overrides it (used verbatim, no tag appended).
+#[cfg(target_os = "linux")]
 fn download_base(tag: &str) -> String {
     std::env::var("KOKO_UPDATE_BASE").unwrap_or_else(|_| {
         format!("https://github.com/74mdi/koko-launcher/releases/download/{tag}")
