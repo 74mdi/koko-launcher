@@ -27,3 +27,6 @@ Unit tested: build listing, slug, launch arguments, env, wrapper order, missing-
 
 ## Controllers
 `koko bedrock-controllers [--json]` reads `/proc/bus/input/devices`, lists pads, says whether `/dev/input/js*` is readable, and prints a fix for each problem (joydev, input group) plus known trouble (PlayStation and Steam Input, Xbox Bluetooth, Nintendo layout). The "mapping check" only proves the game can open the device; button mapping inside the game is not checked. Parsing is unit tested with a sample; no physical pad was available.
+
+## Doctor
+`koko doctor` adds Bedrock checks on Linux when the client is set up or a Bedrock instance exists: CPU features, OpenGL / OpenGL ES version (needs `glxinfo` or `eglinfo`), glibc, libraries the client links to (`ldd`, run with the client's own lib folder), and a PulseAudio or PipeWire socket. Every warning or failure prints a fix. NOT checked: the APK build against the client version, because the extracted game has no readable version. Parsers are unit tested; the checks ran for real on the sandbox (no GPU or sound server there, so those two warned).

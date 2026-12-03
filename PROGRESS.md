@@ -423,3 +423,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Phase 3 Bedrock 5 and 6: packs, controllers
 - Packs: `koko-core::bedrock_packs`, `koko bedrock-pack ...`. Unit tested; CLI run with a hand-made .mcpack. Not tested with the real game.
 - Controllers: `koko bedrock-controllers`. Parser unit tested; ran for real on the sandbox (no pad present). In-game mapping not checked.
+
+## Phase 3 Bedrock 7: doctor
+- `koko doctor` Bedrock checks (cpu, gl, glibc, libs, audio) with fixes. Ran for real in the sandbox. APK-vs-client version check NOT done.

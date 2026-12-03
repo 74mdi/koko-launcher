@@ -1,6 +1,6 @@
 //! Health checks behind `koko doctor`. Each check reports a plain result and, when it fails, what to do.
 
-use crate::{instance::Instance, java, layout::Layout};
+use crate::{bedrock::Backend, instance::Instance, java, layout::Layout};
 use koko_download::Downloader;
 use std::fs;
 use std::path::Path;
@@ -247,6 +247,12 @@ pub fn gpu() -> Check {
 }
 
 pub async fn run_all(layout: &Layout, dl: &Downloader) -> Vec<Check> {
+    let mut v = run_basic(layout, dl).await;
+    v.extend(bedrock_extra(layout));
+    v
+}
+
+async fn run_basic(layout: &Layout, dl: &Downloader) -> Vec<Check> {
     vec![
         data_dir(layout),
         disk_space(layout),
@@ -354,9 +360,151 @@ pub fn bedrock(layout: &Layout) -> Check {
     }
 }
 
+/// Pull "ES 3.2" or "4.6" out of glxinfo/eglinfo text. Returns (is_es, major, minor).
+pub fn parse_gl_version(text: &str) -> Option<(bool, u32, u32)> {
+    let num = |l: &str| -> Option<(u32, u32)> {
+        let rest = l.split_once(':')?.1;
+        let tok = rest
+            .split_whitespace()
+            .find(|t| t.contains('.') && t.chars().next().is_some_and(|c| c.is_ascii_digit()))?;
+        let mut it = tok.split('.');
+        Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+    };
+    for l in text.lines() {
+        if l.starts_with("OpenGL ES profile version string") {
+            let (a, b) = num(l)?;
+            return Some((true, a, b));
+        }
+    }
+    for l in text.lines() {
+        if l.starts_with("OpenGL version string")
+            || l.starts_with("OpenGL core profile version string")
+        {
+            let (a, b) = num(l)?;
+            return Some((false, a, b));
+        }
+    }
+    None
+}
+
+/// Names of libraries `ldd` could not find.
+pub fn missing_libs(ldd_output: &str) -> Vec<String> {
+    ldd_output
+        .lines()
+        .filter(|l| l.contains("not found"))
+        .filter_map(|l| l.split("=>").next())
+        .map(|s| s.trim().to_string())
+        .collect()
+}
+
+fn run_text(prog: &str, args: &[&str]) -> Option<String> {
+    let o = std::process::Command::new(prog).args(args).output().ok()?;
+    Some(format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    ))
+}
+
+/// Extra Linux checks for Bedrock, shown when the client is set up or a Bedrock instance exists:
+/// CPU, OpenGL, glibc, libraries the client needs, audio. The APK build against the client
+/// version is not checked (the extracted game carries no readable version).
+pub fn bedrock_extra(layout: &Layout) -> Vec<Check> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let has_inst = Instance::list(&layout.instances())
+        .into_iter()
+        .flatten()
+        .any(|i| i.is_bedrock());
+    let backend = crate::bedrock::detect(&layout.root);
+    if !has_inst && backend.is_none() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let (missing, cpu_ok) = crate::bedrock::cpu_features();
+    out.push(if cpu_ok {
+        check(
+            "bedrock cpu",
+            Level::Ok,
+            "SSSE3, SSE4.1, SSE4.2 and POPCNT present",
+            "",
+        )
+    } else {
+        check(
+            "bedrock cpu",
+            Level::Fail,
+            format!("missing {}", missing.join(", ")),
+            "Bedrock needs these CPU features; use a newer machine",
+        )
+    });
+    let gl = run_text("glxinfo", &["-B"])
+        .or_else(|| run_text("eglinfo", &["-B"]))
+        .and_then(|t| parse_gl_version(&t));
+    out.push(match gl {
+        Some((true, a, _)) if a < 3 => check("bedrock gl", Level::Warn, format!("OpenGL ES {a}.x"), "Recent Bedrock needs OpenGL ES 3.0; update Mesa or the GPU driver, or try --bedrock-gles on"),
+        Some((es, a, b)) => check("bedrock gl", Level::Ok, format!("OpenGL{} {a}.{b}", if es { " ES" } else { "" }), ""),
+        None => check("bedrock gl", Level::Warn, "could not read the OpenGL version", "Install mesa-utils (glxinfo) so Koko can check it"),
+    });
+    if let Some(t) = run_text("ldd", &["--version"]) {
+        let first = t.lines().next().unwrap_or("").to_string();
+        out.push(check("bedrock glibc", Level::Ok, first, ""));
+    }
+    if let Some(b) = &backend {
+        let client = b.client();
+        let mut c = std::process::Command::new("ldd");
+        c.arg(&client);
+        if let Backend::Bundled(r) | Backend::Managed(r) = b {
+            let existing = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+            let mut paths = vec![r.join("usr/lib")];
+            paths.extend(std::env::split_paths(&existing));
+            if let Ok(j) = std::env::join_paths(paths) {
+                c.env("LD_LIBRARY_PATH", j);
+            }
+        }
+        if let Ok(o) = c.output() {
+            let text = String::from_utf8_lossy(&o.stdout).into_owned();
+            let miss = missing_libs(&text);
+            out.push(if miss.is_empty() {
+                check("bedrock libs", Level::Ok, "every library the client needs was found", "")
+            } else {
+                check("bedrock libs", Level::Fail, format!("missing {}", miss.join(", ")), "Install these libraries with your package manager (names are usually lib<name> or lib<name>-dev)")
+            });
+        }
+    }
+    let rt = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+    let audio = !rt.is_empty()
+        && (std::path::Path::new(&rt).join("pulse/native").exists()
+            || std::path::Path::new(&rt).join("pipewire-0").exists());
+    out.push(if audio {
+        check("bedrock audio", Level::Ok, "PulseAudio or PipeWire socket found", "")
+    } else {
+        check("bedrock audio", Level::Warn, "no PulseAudio or PipeWire socket", "Start your sound server, or run `koko instance set <id> --bedrock-no-audio on` to start without sound")
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gl_version_parses_es_and_desktop() {
+        let es = "OpenGL version string: 4.6 (Compatibility Profile) Mesa 24.0\nOpenGL ES profile version string: OpenGL ES 3.2 Mesa 24.0\n";
+        assert_eq!(parse_gl_version(es), Some((true, 3, 2)));
+        assert_eq!(
+            parse_gl_version("OpenGL version string: 4.5 (Core) Mesa\n"),
+            Some((false, 4, 5))
+        );
+        assert_eq!(parse_gl_version("nothing"), None);
+    }
+
+    #[test]
+    fn ldd_missing_libraries_are_named() {
+        let t = "\tlibc.so.6 => /lib/libc.so.6 (0x1)\n\tlibpng16.so.16 => not found\n\tlibz.so.1 => not found\n";
+        assert_eq!(missing_libs(t), vec!["libpng16.so.16", "libz.so.1"]);
+        assert!(missing_libs("").is_empty());
+    }
 
     #[test]
     fn data_dir_check_passes_on_a_temp_folder() {
