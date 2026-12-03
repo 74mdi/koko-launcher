@@ -738,8 +738,12 @@ enum ModsCmd {
         #[arg(long)]
         loader: Option<String>,
     },
-    /// Install a Modrinth project and the mods it needs.
-    Add { instance: String, project: String },
+    /// Install one or more Modrinth projects and the libraries they need. Required dependencies come from each version's declared metadata.
+    Add {
+        instance: String,
+        #[arg(required = true, num_args = 1..)]
+        projects: Vec<String>,
+    },
     /// Show which Modrinth mods have newer versions. Add --apply to update (a snapshot is taken first).
     Update {
         instance: String,
@@ -906,7 +910,13 @@ async fn run(cli: Cli) -> R<()> {
         }
         Cmd::Uri { url } => match koko_core::uri::parse(&url)? {
             koko_core::uri::Action::InstallModrinth { instance, project } => {
-                add_modrinth(&layout, &settings, &instance, &project).await?
+                add_modrinth(
+                    &layout,
+                    &settings,
+                    &instance,
+                    std::slice::from_ref(&project),
+                )
+                .await?
             }
         },
         Cmd::Update { apply } => {
@@ -2509,8 +2519,8 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
                 );
             }
         }
-        ModsCmd::Add { instance, project } => {
-            add_modrinth(layout, settings, &instance, &project).await?
+        ModsCmd::Add { instance, projects } => {
+            add_modrinth(layout, settings, &instance, &projects).await?
         }
     }
     Ok(())
@@ -2520,31 +2530,46 @@ async fn add_modrinth(
     layout: &Layout,
     settings: &Settings,
     instance: &str,
-    project: &str,
+    projects: &[String],
 ) -> R<()> {
     let inst = find(layout, instance)?;
     let loader = match inst.config.loader.kind {
         LoaderKind::Vanilla => return Err("this instance has no mod loader".into()),
         k => k.modrinth_slug(),
     };
-    let have: std::collections::BTreeSet<String> = Default::default();
     let dl = downloader(settings)?;
     let m = koko_core::modrinth::Modrinth::new(dl.clone());
-    let plan = m
-        .plan_install(project, &loader, &inst.config.mc_version, &have)
-        .await?;
-    let jobs = plan.iter().map(|p| p.job(&inst.mods_dir())).collect();
-    dl.run(jobs, None).await?;
-    for p in plan {
-        println!(
-            "installed {}{}",
-            p.filename,
-            if p.is_dependency {
-                " (needed by it)"
+    let mut have: std::collections::BTreeSet<String> = Default::default();
+    for project in projects {
+        let plan = m
+            .plan_install(project, &loader, &inst.config.mc_version, &have)
+            .await?;
+        let mut jobs = Vec::new();
+        let mut skipped = Vec::new();
+        for p in &plan {
+            if inst.mods_dir().join(&p.filename).is_file() {
+                skipped.push(p.filename.clone());
             } else {
-                ""
+                jobs.push(p.job(&inst.mods_dir()));
             }
-        );
+        }
+        dl.run(jobs, None).await?;
+        for p in &plan {
+            have.insert(p.project_id.clone());
+            if skipped.contains(&p.filename) {
+                println!("already there {}", p.filename);
+            } else {
+                println!(
+                    "installed {}{}",
+                    p.filename,
+                    if p.is_dependency {
+                        " (required library)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+        }
     }
     Ok(())
 }
