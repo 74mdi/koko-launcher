@@ -229,6 +229,23 @@ pub async fn prepare(
     std::fs::create_dir_all(&natives_dir)?;
     std::fs::create_dir_all(inst.game_dir())?;
 
+    // Log4Shell: old versions ship a vulnerable log4j. Turn lookups off, and give versions with no
+    // logging config at all Mojang's fixed one.
+    let mut extra_jvm = cfg.jvm_args.clone();
+    let mut logging_config = prepared.logging_config.clone();
+    if let Some(l4j) = crate::log4shell::vulnerable_log4j(&prepared.version) {
+        extra_jvm.extend(crate::log4shell::flags(&l4j));
+        if let Some(fixed) = crate::log4shell::fixed_config(&l4j) {
+            let dest = layout.assets().join("log_configs").join(fixed.file);
+            let job = koko_download::Job::new(fixed.url, &dest).sha1(fixed.sha1);
+            // A failed download must not stop the game from starting; the flags above still apply.
+            if installer.dl.run(vec![job], None).await.is_ok() {
+                extra_jvm.push(format!("-Dlog4j.configurationFile={}", dest.display()));
+                logging_config = None;
+            }
+        }
+    }
+
     let spec = LaunchSpec {
         java: java.path.clone(),
         version: prepared.version.clone(),
@@ -245,14 +262,14 @@ pub async fn prepare(
                 .unwrap_or(0);
             Some(crate::tune::suggest_mem_mb(crate::tune::total_ram_mb(), mods) as u32)
         }),
-        extra_jvm: cfg.jvm_args.clone(),
+        extra_jvm,
         extra_game: Vec::new(),
         width: cfg.width,
         height: cfg.height,
         account,
         launcher_name: LAUNCHER_NAME.into(),
         launcher_version: env!("CARGO_PKG_VERSION").into(),
-        logging_config: prepared.logging_config.clone(),
+        logging_config,
         join_server,
         legacy_assets_dir: prepared.legacy_assets_dir.clone(),
     };

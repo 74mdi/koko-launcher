@@ -25,6 +25,7 @@ pub mod liteloader;
 pub mod loadouts;
 pub mod localserver;
 pub mod lockfile;
+pub mod log4shell;
 pub mod logs;
 pub mod modrinth;
 pub mod mods;

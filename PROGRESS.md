@@ -448,3 +448,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Legacy Fabric, Babric, LiteLoader, old Forge (1.7.10 verified to resolve); auto Java 8 via the vanilla javaVersion.
 - Downloader no longer poisons itself after a failed batch (unit test). Hashless existing files are kept, not refetched.
 - Tested: unit tests, real downloads and command build for each loader. Not tested: actually starting any of them. NeoForge snapshots not done.
+
+## Java 4 (part): Log4Shell mitigation, logging config merge fix
+- See docs/log4shell.md. Tested: unit tests, real command lines. Not started in-game.
+- Not done yet: LWJGL arm64 native replacement for old versions, system GLFW/OpenAL option for Wayland.

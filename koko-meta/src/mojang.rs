@@ -367,7 +367,11 @@ impl VersionJson {
             },
             java_version: self.java_version.or(parent.java_version),
             kind: self.kind.or(parent.kind),
-            logging: self.logging.or(parent.logging),
+            // Forge profiles carry an empty `logging: {}`; that must not hide the vanilla config.
+            logging: match self.logging {
+                Some(l) if l.client.is_some() => Some(l),
+                _ => parent.logging,
+            },
         }
     }
 
