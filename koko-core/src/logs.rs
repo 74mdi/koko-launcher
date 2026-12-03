@@ -168,3 +168,106 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// `key="value"` inside a log4j tag.
+fn xml_attr(tag: &str, key: &str) -> Option<String> {
+    let pat = format!("{}=\"", key);
+    let i = tag.find(&pat)? + pat.len();
+    let j = tag[i..].find('"')? + i;
+    Some(tag[i..j].to_string())
+}
+
+fn cdata_message(block: &str) -> Option<String> {
+    const START: &str = "<log4j:message><![CDATA[";
+    const END: &str = "]]></log4j:message>";
+    let s = block.find(START)? + START.len();
+    let e = block[s..].find(END)? + s;
+    Some(block[s..e].trim_matches('\n').to_string())
+}
+
+/// Epoch milliseconds as local `[HH:MM:SS]`, empty when the value is not a time.
+fn clock(ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|d| d.format("[%H:%M:%S]").to_string())
+        .unwrap_or_default()
+}
+
+/// Turn Forge's log4j XML event dumps into readable lines. A block like
+/// `<log4j:Event logger="a.b.C" timestamp="1796339663208" level="INFO" thread="main">`
+/// around `<log4j:message><![CDATA[...]]></log4j:message>` becomes
+/// `[HH:MM:SS] [C/INFO] ...` in local time. Anything that is not an event
+/// block passes through unchanged.
+pub fn prettify(text: &str) -> String {
+    if !text.contains("<log4j:Event ") {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let Some(start) = line.find("<log4j:Event ") else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let attrs = &line[start..];
+        let logger = xml_attr(attrs, "logger").unwrap_or_default();
+        let level = xml_attr(attrs, "level").unwrap_or_else(|| "INFO".into());
+        let when = xml_attr(attrs, "timestamp")
+            .and_then(|v| v.parse::<i64>().ok())
+            .map(clock)
+            .unwrap_or_default();
+        let mut block = String::new();
+        for l in lines.by_ref() {
+            if l.contains("</log4j:Event>") {
+                break;
+            }
+            block.push_str(l);
+            block.push('\n');
+        }
+        let msg = cdata_message(&block).unwrap_or_else(|| block.trim().to_string());
+        let short = logger.rsplit('.').next().unwrap_or(logger.as_str());
+        for (n, m) in msg.lines().enumerate() {
+            if n == 0 {
+                out.push_str(&format!("{} [{}/{}] {}\n", when, short, level, m));
+            } else {
+                out.push_str(&format!("  {}\n", m));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod prettify_tests {
+    use super::*;
+
+    #[test]
+    fn log4j_event_becomes_one_readable_line() {
+        let raw = "<log4j:Event logger=\"net.minecraftforge.fml.loading.moddiscovery.ModDiscoverer\" timestamp=\"1796339663208\" level=\"INFO\" thread=\"main\">\n    <log4j:message><![CDATA[Found mod file mixinextras-forge-0.5.4.jar of type GAMELIBRARY with provider net.minecraftforge.fml.loading.moddiscovery.JarInJarDependencyLocator@243f003c]]></log4j:message>\n</log4j:Event>\n";
+        let out = prettify(raw);
+        assert!(
+            out.contains("[ModDiscoverer/INFO] Found mod file mixinextras-forge-0.5.4.jar"),
+            "{out}"
+        );
+        assert!(out.contains('['), "{out}");
+        assert!(!out.contains("log4j"), "{out}");
+        assert!(!out.contains("1796339663208"), "{out}");
+    }
+
+    #[test]
+    fn plain_text_passes_through() {
+        let raw = "[12:00:00] [main/WARN]: something\nException in thread \"main\" boom\n";
+        assert_eq!(prettify(raw), raw);
+    }
+
+    #[test]
+    fn multiline_message_keeps_extra_lines() {
+        let raw = "<log4j:Event logger=\"a.b.C\" timestamp=\"1796339663208\" level=\"WARN\" thread=\"main\">\n<log4j:message><![CDATA[first\nsecond]]></log4j:message>\n</log4j:Event>\n";
+        let out = prettify(raw);
+        assert!(out.contains("[C/WARN] first"), "{out}");
+        assert!(out.contains("second"), "{out}");
+    }
+}

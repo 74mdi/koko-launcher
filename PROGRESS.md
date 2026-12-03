@@ -499,3 +499,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Stale log on instance switch (code fix, GUI verify pending)
 - Switching instances kept showing the previous instance's log: the live launch buffer `self.log` is global and Pick never cleared it, and the log file list was only reloaded when entering the logs tab. Msg::Pick now clears the live buffer when the selection actually changes (a running game's log survives re-clicking its own instance) and always reloads the log file list for the newly selected instance.
+
+## Log prettifier (unit tested, GUI wiring next)
+- `koko_core::logs::prettify` turns Forge's raw log4j XML event dumps into readable lines: `<log4j:Event logger="a.b.C" timestamp="<epoch ms>" level="INFO">` + CDATA message becomes `[HH:MM:SS] [C/INFO] message` in local time (chrono clock feature added to koko-core). Multi-line CDATA messages keep their extra lines indented; anything not an event block passes through unchanged. Unit tested (single event, multi-line message, plain text passthrough). Not yet wired into the logs view; copy/selection/redesign also pending.

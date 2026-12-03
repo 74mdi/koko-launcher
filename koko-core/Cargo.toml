@@ -23,6 +23,7 @@ tar = "0.4.46"
 hex = "0.4.3"
 sha1 = "0.11.0"
 md-5 = "0.10.6"
+chrono = { version = "0.4.42", default-features = false, features = ["clock"] }
 koko-launch = { version = "0.3.1", path = "../koko-launch" }
 
 [dev-dependencies]
