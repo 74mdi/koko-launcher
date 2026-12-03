@@ -1539,7 +1539,8 @@ impl App {
                     column![
                         text(format!(
                             "by {}  ·  {} downloads",
-                            d.hit.author, d.hit.downloads
+                            d.hit.author,
+                            crate::readme::thousands(d.hit.downloads)
                         ))
                         .size(design::TEXT_SM)
                         .color(p.ink3),
@@ -1558,9 +1559,14 @@ impl App {
                 .spacing(design::SPACE_2)
                 .align_y(iced::Center),
                 scrollable(
-                    text(d.body.as_deref().unwrap_or("loading..."))
-                        .size(design::TEXT_SM)
-                        .color(p.ink2)
+                    text(
+                        d.body
+                            .as_deref()
+                            .map(crate::readme::plain)
+                            .unwrap_or_else(|| "loading...".to_string())
+                    )
+                    .size(design::TEXT_SM)
+                    .color(p.ink2)
                 )
                 .height(Fill),
             ]
