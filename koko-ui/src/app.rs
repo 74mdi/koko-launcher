@@ -72,9 +72,20 @@ enum Tab {
     Play,
     Mods,
     Worlds,
+    Packs,
     Logs,
     Servers,
     Options,
+}
+
+/// Playtime as "played 42 min" or "played 3h 12m".
+fn played_line(secs: u64) -> String {
+    let m = secs / 60;
+    if m < 60 {
+        format!("played {m} min")
+    } else {
+        format!("played {}h {:02}m", m / 60, m % 60)
+    }
 }
 
 /// Wrapper so the loader can sit in a pick list.
@@ -1402,9 +1413,8 @@ impl App {
             };
             list = list.push(
                 button(
-                    row![
-                        icon_el,
-                        column![
+                    row![icon_el, {
+                        let mut card = column![
                             text(inst.config.name.as_str()).size(design::TEXT_BASE),
                             text(if inst.is_bedrock() {
                                 "Bedrock Edition".to_string()
@@ -1418,8 +1428,16 @@ impl App {
                             .size(design::TEXT_XS)
                             .color(p.ink3),
                         ]
-                        .spacing(2),
-                    ]
+                        .spacing(2);
+                        if inst.config.play_time_secs > 0 {
+                            card = card.push(
+                                text(played_line(inst.config.play_time_secs))
+                                    .size(design::TEXT_XS)
+                                    .color(p.ink3),
+                            );
+                        }
+                        card
+                    }]
                     .spacing(design::SPACE_2)
                     .align_y(iced::Center),
                 )
@@ -1488,12 +1506,14 @@ impl App {
             self.tab_btn(p, "play", Tab::Play),
             self.tab_btn(p, "mods", Tab::Mods),
             self.tab_btn(p, "worlds", Tab::Worlds),
+            self.tab_btn(p, "packs", Tab::Packs),
             self.tab_btn(p, "logs", Tab::Logs),
             self.tab_btn(p, "servers", Tab::Servers),
             self.tab_btn(p, "options", Tab::Options),
         ]
         .spacing(design::SPACE_1);
-        let bedrock_only = inst.is_bedrock() && self.tab != Tab::Play;
+        let bedrock_only =
+            inst.is_bedrock() && !matches!(self.tab, Tab::Play | Tab::Worlds | Tab::Packs);
         let content: Element<Msg> = match (self.tab, bedrock_only) {
             (Tab::Play, _) => self.play_view(p, inst),
             (_, true) => label(
@@ -1502,7 +1522,8 @@ impl App {
             )
             .into(),
             (Tab::Mods, _) => self.mods_view(p, inst),
-            (Tab::Worlds, _) => self.worlds_view(p),
+            (Tab::Worlds, _) => self.worlds_view(p, inst),
+            (Tab::Packs, _) => self.packs_view(p, inst),
             (Tab::Logs, _) => self.logs_view(p),
             (Tab::Servers, _) => self.servers_view(p),
             (Tab::Options, _) => self.options_view(p),
@@ -1643,10 +1664,7 @@ impl App {
             );
         }
         if inst.config.play_time_secs > 0 {
-            c = c.push(label(
-                p,
-                format!("played {} min", inst.config.play_time_secs / 60),
-            ));
+            c = c.push(label(p, played_line(inst.config.play_time_secs)));
         }
         if let Some((d, t)) = self.progress {
             c = c.push(label(p, format!("downloading {d}/{t} files")));
@@ -1755,7 +1773,45 @@ impl App {
             .into()
     }
 
-    fn worlds_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+    fn worlds_view(&self, p: &'static Palette, inst: &Instance) -> Element<'_, Msg> {
+        if inst.is_bedrock() {
+            let mut c = Column::new().spacing(design::SPACE_3);
+            match koko_core::bedrock_content::mojang_dir() {
+                Some(mojang) => {
+                    let worlds = koko_core::bedrock_content::worlds(&mojang);
+                    c = c.push(label(p, format!("worlds ({})", worlds.len())));
+                    let mut list = Column::new().spacing(2);
+                    for w in worlds {
+                        list = list.push(
+                            row![
+                                text(w.name)
+                                    .size(design::TEXT_BASE)
+                                    .color(p.ink)
+                                    .width(Fill),
+                                text(w.folder).size(design::TEXT_SM).color(p.ink3),
+                            ]
+                            .spacing(design::SPACE_2),
+                        );
+                    }
+                    c = c.push(list);
+                    c = c.push(
+                        text(format!(
+                            "Bedrock worlds live in mcpelauncher's folder ({}), shared by every Bedrock instance.",
+                            mojang.display()
+                        ))
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                    );
+                }
+                None => {
+                    c = c.push(label(
+                        p,
+                        "no mcpelauncher data yet - press play once, then worlds you make show up here",
+                    ));
+                }
+            }
+            return c.into();
+        }
         let mut worlds = Column::new().spacing(2);
         for w in &self.worlds {
             worlds = worlds.push(
@@ -1813,6 +1869,84 @@ impl App {
             );
         }
         c.into()
+    }
+
+    fn packs_view(&self, p: &'static Palette, inst: &Instance) -> Element<'_, Msg> {
+        let pack_list = |title: String, packs: Vec<koko_core::bedrock_content::Pack>| {
+            let mut list = Column::new().spacing(2);
+            for pk in packs {
+                list = list.push(
+                    row![
+                        text(pk.name)
+                            .size(design::TEXT_BASE)
+                            .color(p.ink)
+                            .width(Fill),
+                        text(if pk.is_file { "file" } else { "folder" })
+                            .size(design::TEXT_SM)
+                            .color(p.ink3),
+                    ]
+                    .spacing(design::SPACE_2),
+                );
+            }
+            column![label(p, title), list].spacing(design::SPACE_2)
+        };
+        if inst.is_bedrock() {
+            let mut c = Column::new().spacing(design::SPACE_3);
+            match koko_core::bedrock_content::mojang_dir() {
+                Some(mojang) => {
+                    c = c.push(pack_list(
+                        format!(
+                            "resource packs ({})",
+                            koko_core::bedrock_content::resource_packs(&mojang).len()
+                        ),
+                        koko_core::bedrock_content::resource_packs(&mojang),
+                    ));
+                    c = c.push(pack_list(
+                        format!(
+                            "behavior packs ({})",
+                            koko_core::bedrock_content::behavior_packs(&mojang).len()
+                        ),
+                        koko_core::bedrock_content::behavior_packs(&mojang),
+                    ));
+                    c = c.push(
+                        text(format!(
+                            "Packs live in mcpelauncher's folder ({}), shared by every Bedrock instance. Drop .mcpack files there to add them.",
+                            mojang.display()
+                        ))
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                    );
+                }
+                None => {
+                    c = c.push(label(
+                        p,
+                        "no mcpelauncher data yet - press play once, then packs show up here",
+                    ));
+                }
+            }
+            return c.into();
+        }
+        column![
+            pack_list(
+                format!(
+                    "resource packs ({})",
+                    koko_core::bedrock_content::java_packs(&inst.dir, "resourcepacks").len()
+                ),
+                koko_core::bedrock_content::java_packs(&inst.dir, "resourcepacks"),
+            ),
+            pack_list(
+                format!(
+                    "shader packs ({})",
+                    koko_core::bedrock_content::java_packs(&inst.dir, "shaderpacks").len()
+                ),
+                koko_core::bedrock_content::java_packs(&inst.dir, "shaderpacks"),
+            ),
+            text("Drop packs into the instance folder's resourcepacks or shaderpacks directory (play tab, open folder).")
+                .size(design::TEXT_SM)
+                .color(p.ink3),
+        ]
+        .spacing(design::SPACE_3)
+        .into()
     }
 
     /// The hit's icon, or a blank square while it downloads (or when the project has none).
