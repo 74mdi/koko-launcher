@@ -176,3 +176,5 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 
 - docs/performance.md: budgets plus REAL numbers measured on this machine (debug build): CLI ~1-5 ms start, 6.0 MB peak RSS; UI idle ~51 MB RSS; window visible ~12 ms. All well inside budget; game-start and Windows/macOS numbers listed as not measured.
 - Activity log: every URL the downloader requests is appended to activity.log in the data dir (UTC timestamp, rotated at 1 MiB), from both the CLI and the app; `koko activity` prints the tail. Verified live: `koko update`'s GitHub call shows up. This is the "prove the launcher is not phoning home" item.
+
+- Options sync: `koko sync-options <from> <to> [keys...]` copies selected options.txt keys (default: keybinds via key_key.*, resource packs and order, fov, guiScale, renderDistance), preserving everything else and writing options.txt.bak first. Unit tested merge rules; verified live between two instances.

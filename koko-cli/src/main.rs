@@ -108,6 +108,12 @@ enum Cmd {
         #[arg(long)]
         verify: bool,
     },
+    /// Copy selected options.txt keys (default: keybinds, resource packs, video basics) between instances. Backs up the target.
+    SyncOptions {
+        from: String,
+        to: String,
+        keys: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -488,6 +494,20 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &name)?;
             koko_core::mrpack::export(&inst, &out, "1.0.0")?;
             println!("wrote {}", out.display());
+        }
+        Cmd::SyncOptions { from, to, keys } => {
+            let src = find(&layout, &from)?;
+            let dst = find(&layout, &to)?;
+            let applied = koko_core::optsync::sync(&src, &dst, &keys)?;
+            if applied.is_empty() {
+                println!("no matching keys to sync");
+            } else {
+                println!(
+                    "synced {} keys into {} (backup alongside options.txt)",
+                    applied.len(),
+                    dst.id
+                );
+            }
         }
         Cmd::Lock { instance, verify } => {
             let inst = find(&layout, &instance)?;

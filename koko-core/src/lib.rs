@@ -22,6 +22,7 @@ pub mod modrinth;
 pub mod mods;
 pub mod modupdate;
 pub mod mrpack;
+pub mod optsync;
 pub mod prism;
 pub mod servers;
 pub mod service;
