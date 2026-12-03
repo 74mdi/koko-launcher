@@ -129,6 +129,7 @@ enum Msg {
     Install(String),
     Installed(Result<Vec<String>, String>),
     MaxMem(String),
+    ApplyMemSuggestion,
     JvmArgs(String),
     JavasFound(Vec<koko_core::java::JavaInstall>),
     JavaPick(JavaChoice),
@@ -185,6 +186,7 @@ struct App {
     jvm_args: String,
     javas: Vec<koko_core::java::JavaInstall>,
     java_choice: Option<JavaChoice>,
+    total_ram_mb: Option<u64>,
     client_id: String,
     cf_key: String,
     doctor: Option<Vec<koko_core::doctor::Check>>,
@@ -223,6 +225,7 @@ impl App {
             doctor: None,
             javas: Vec::new(),
             java_choice: None,
+            total_ram_mb: koko_core::tune::total_ram_mb(),
             max_mem: settings.default_max_mem_mb.to_string(),
             layout,
             settings,
@@ -643,6 +646,10 @@ impl App {
             }
             Msg::MaxMem(s) => self.max_mem = s,
             Msg::JvmArgs(s) => self.jvm_args = s,
+            Msg::ApplyMemSuggestion => {
+                let n = self.mods.len();
+                self.max_mem = koko_core::tune::suggest_mem_mb(self.total_ram_mb, n).to_string();
+            }
             Msg::JavasFound(found) => {
                 self.javas = found;
                 self.java_choice = self.current_java_choice();
@@ -1417,6 +1424,27 @@ impl App {
             pick_list(self.java_choices(), self.java_choice.clone(), Msg::JavaPick),
             label(p, "max memory (MB)"),
             field(p, "4096", &self.max_mem, Msg::MaxMem),
+            row![
+                label(
+                    p,
+                    match self.total_ram_mb {
+                        Some(r) => format!(
+                            "suggested: {} MB ({} MB RAM, {} mods)",
+                            koko_core::tune::suggest_mem_mb(self.total_ram_mb, self.mods.len()),
+                            r,
+                            self.mods.len()
+                        ),
+                        None => format!(
+                            "suggested: {} MB ({} mods)",
+                            koko_core::tune::suggest_mem_mb(None, self.mods.len()),
+                            self.mods.len()
+                        ),
+                    }
+                ),
+                btn(p, "apply", Kind::Quiet, Some(Msg::ApplyMemSuggestion)),
+            ]
+            .spacing(design::SPACE_2)
+            .align_y(iced::Center),
             label(p, "extra java arguments"),
             field(p, "-XX:+UseG1GC", &self.jvm_args, Msg::JvmArgs),
             btn(p, "save", Kind::Primary, Some(Msg::SaveOptions)),
