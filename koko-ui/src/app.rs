@@ -204,6 +204,7 @@ enum Msg {
     AutoUpdateDone(Vec<String>),
     ToggleAutoKoko(bool),
     ToggleAutoMcpe(bool),
+    ToggleNotify(bool),
     ImportApk,
     ImportDone(Result<(), String>),
     SetDiscordId(String),
@@ -808,6 +809,15 @@ impl App {
                 self.running = false;
                 self.progress = None;
                 self.log.push(format!("game exited with {code:?}"));
+                if self.settings.notifications {
+                    let name = self
+                        .selected
+                        .and_then(|i| self.instances.get(i))
+                        .map_or("The game".to_string(), |i| i.config.name.clone());
+                    if let Some((t, b)) = koko_core::notify::game_ended(&name, code) {
+                        koko_core::notify::send(&t, &b);
+                    }
+                }
                 if std::mem::take(&mut self.minimized_for_game) {
                     restore = iced::window::latest().then(|id| match id {
                         Some(id) => iced::window::minimize(id, false),
@@ -1124,6 +1134,13 @@ impl App {
             Msg::ToggleAutoKoko(on) => {
                 self.settings.auto_update_koko = on;
                 self.save_settings();
+            }
+            Msg::ToggleNotify(on) => {
+                self.settings.notifications = on;
+                self.save_settings();
+                if on {
+                    koko_core::notify::send("Koko Launcher", "Notifications are on.");
+                }
             }
             Msg::ToggleAutoMcpe(on) => {
                 self.settings.auto_update_mcpelauncher = on;
@@ -2821,6 +2838,10 @@ impl App {
             toggler(self.settings.auto_update_koko)
                 .label("update Koko automatically (checksum verified, never during a launch)")
                 .on_toggle(Msg::ToggleAutoKoko)
+                .text_size(design::TEXT_BASE),
+            toggler(self.settings.notifications)
+                .label("desktop notification when a game crashes")
+                .on_toggle(Msg::ToggleNotify)
                 .text_size(design::TEXT_BASE),
             toggler(self.settings.auto_update_mcpelauncher)
                 .label("keep mcpelauncher up to date for Bedrock")

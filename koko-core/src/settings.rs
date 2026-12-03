@@ -39,6 +39,8 @@ pub struct Settings {
     pub deck_mode: bool,
     /// Show the running game in Discord status while an instance plays.
     pub discord_presence: bool,
+    /// Desktop notification when a game crashes or is stopped. Off by default.
+    pub notifications: bool,
     /// Discord application id from discord.com/developers (free to create).
     /// Empty turns Discord status off; Koko has no id of its own yet.
     pub discord_app_id: String,
@@ -69,6 +71,7 @@ impl Default for Settings {
             high_contrast: false,
             deck_mode: false,
             discord_presence: true,
+            notifications: false,
             discord_app_id: String::new(),
         }
     }

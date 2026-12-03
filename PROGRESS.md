@@ -403,3 +403,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - `koko logs-share <inst> [--file N] [--tail N] [--yes]`. Without `--yes` nothing is sent: it prints how many private items it removed and the first lines of the redacted text. Redaction (unit tested): home folder, user name in paths, --accessToken and similar values, JWTs, e-mail addresses, public IPv4 addresses.
 - TESTED FOR REAL against https://mclo.gs with a synthetic two-line log (the raw copy came back with the path and e-mail replaced). Real game logs were never uploaded. No GUI button yet. Nothing is ever shared automatically.
 - Redaction is best effort: server names, world names and player names in a log are not removed. The command says that anyone with the link can read the log.
+
+## Phase 2 UX: notifications (opt-in)
+- Setting `notifications` (off by default; toggle in Settings) shows a desktop notification when a game crashes or is stopped. Uses notify-send (Linux), osascript (macOS), a PowerShell balloon tip (Windows). No new dependency. `koko notify-test` checks the machine. Quoting is unit tested on all three command builders.
+- NOT verified: that a notification is actually displayed. The sandbox has notify-send but no notification daemon, so only "the notifier process started" is known. macOS and Windows paths are compile-and-unit-test only. Update-available and download-finished notices are not done. Tray: not done.

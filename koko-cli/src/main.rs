@@ -305,6 +305,8 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Show a test desktop notification, to see whether this machine can display them.
+    NotifyTest,
     /// Check a server.
     Ping { address: String },
     /// List the worlds in an instance.
@@ -619,6 +621,16 @@ async fn run(cli: Cli) -> R<()> {
                 } else {
                     println!("up to date ({})", env!("CARGO_PKG_VERSION"));
                 }
+            }
+        }
+        Cmd::NotifyTest => {
+            if koko_core::notify::send("Koko Launcher", "This is a test notification.") {
+                println!(
+                    "notification sent. Turn them on for crashes in Settings (notifications = {}).",
+                    settings.notifications
+                );
+            } else {
+                return Err("no notifier found (Linux needs notify-send, macOS osascript, Windows powershell)".into());
             }
         }
         Cmd::Completions { shell } => {
