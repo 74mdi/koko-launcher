@@ -362,3 +362,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Phase 2: worlds, backups (first pass)
 - `koko worlds --json`, `backup-list`, `restore`, `backup-prune --keep N`. Restore stages the zip, rejects unsafe paths, moves an existing world aside (never deletes). Unit tested; CLI run by hand against a real data dir (backup, edit, restore, prune).
 - NOT done yet: scheduled backups, servers.dat editor, quick-join, local server, GUI world browser.
+
+## Phase 2: servers.dat editor
+- `koko-core::nbt` (generic, bounds-checked, depth-limited NBT tree) and `koko server-list <inst> [add|remove|move] [--json]`. Unknown fields in servers.dat are kept; the game's file is copied once to servers.dat_old before the first change.
+- Unit tested (round trip of every tag type, garbage input, field preservation). CLI run by hand on a real instance dir. Not tested: opening the edited list in the real game.
+- NOT done: quick-join, local server, scheduled backups, GUI world browser. The NBT parser has no fuzz target yet.

@@ -27,6 +27,16 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum ServerListCmd {
+    /// Add a server.
+    Add { name: String, address: String },
+    /// Remove a server by position (from 1) or exact name.
+    Remove { which: String },
+    /// Move a server to another position.
+    Move { from: usize, to: usize },
+}
+
+#[derive(Subcommand)]
 enum SkinCmd {
     /// Show the active Microsoft account's skin and capes.
     Show {
@@ -257,6 +267,14 @@ enum Cmd {
     /// List the worlds in an instance.
     Worlds {
         instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Edit the multiplayer list (servers.dat): list, add, remove, move.
+    ServerList {
+        instance: String,
+        #[command(subcommand)]
+        cmd: Option<ServerListCmd>,
         #[arg(long)]
         json: bool,
     },
@@ -869,6 +887,42 @@ async fn run(cli: Cli) -> R<()> {
             } else {
                 for w in ws {
                     println!("{:<32} {:>8.1} MB", w.folder, w.size_bytes as f64 / 1e6);
+                }
+            }
+        }
+        Cmd::ServerList {
+            instance,
+            cmd,
+            json,
+        } => {
+            use koko_core::serverlist as sl;
+            let inst = find(&layout, &instance)?;
+            match cmd {
+                Some(ServerListCmd::Add { name, address }) => {
+                    sl::add(&inst, &name, &address)?;
+                    println!("added {name}");
+                }
+                Some(ServerListCmd::Remove { which }) => {
+                    let e = sl::remove(&inst, &which)?;
+                    println!("removed {} ({})", e.name, e.ip);
+                }
+                Some(ServerListCmd::Move { from, to }) => {
+                    sl::move_to(&inst, from, to)?;
+                    println!("moved");
+                }
+                None => {
+                    let l = sl::list(&inst)?;
+                    if json {
+                        let v: Vec<_> = l
+                            .iter()
+                            .map(|e| serde_json::json!({"name": e.name, "address": e.ip}))
+                            .collect();
+                        println!("{}", serde_json::to_string_pretty(&v)?);
+                    } else {
+                        for (i, e) in l.iter().enumerate() {
+                            println!("{:>2}  {:<24} {}", i + 1, e.name, e.ip);
+                        }
+                    }
                 }
             }
         }
