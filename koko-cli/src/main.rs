@@ -30,6 +30,8 @@ struct Cli {
 enum Cmd {
     /// Show who made this and what it is based on.
     Credits,
+    /// Check the data folder, instances, Java and network, and say how to fix what is wrong.
+    Doctor,
     /// List instances.
     List,
     /// List Minecraft versions.
@@ -163,6 +165,28 @@ async fn run(cli: Cli) -> R<()> {
     let settings = Settings::load(&layout.settings_file())?;
     match cli.cmd {
         Cmd::Credits => println!("{CREDITS}"),
+        Cmd::Doctor => {
+            use koko_core::doctor::Level;
+            let checks = koko_core::doctor::run_all(&layout, &downloader(&settings)?).await;
+            let mut failed = false;
+            for c in &checks {
+                let mark = match c.level {
+                    Level::Ok => "ok  ",
+                    Level::Warn => "warn",
+                    Level::Fail => {
+                        failed = true;
+                        "FAIL"
+                    }
+                };
+                println!("{mark}  {:<14} {}", c.name, c.detail);
+                if !c.fix.is_empty() {
+                    println!("      fix: {}", c.fix);
+                }
+            }
+            if failed {
+                std::process::exit(1);
+            }
+        }
         Cmd::List => {
             for r in Instance::list(&layout.instances()) {
                 match r {

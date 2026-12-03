@@ -75,3 +75,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - rc.2: Linux job moved to ubuntu-22.04. Flatpak build failed (appstream-compose missing in that runner's sandbox).
 - rc.3: all jobs and publish green. Verified by downloading: SHA256SUMS match for tar.gz, deb, rpm, AppImage; the tarball CLI and the AppImage run on Ubuntu 22.04 (glibc 2.35); the AppImage window ran 6 s under Xvfb without crashing.
 - Still never installed or run on real systems: rpm, flatpak, NSIS installer, Windows zip, macOS dmg and app. The deb was inspected (control file) but not installed.
+
+## Improvement pass (started 2026-12-03)
+
+- Audit: docs/audit-2026-12-03.md (living document).
+- `koko doctor`: data folder, instances, Java, network. Tested: 2 unit tests and a real run. Not done: disk space, corrupt-file scan, GPU driver check, the in-app Doctor page.
+- Security: pack unpacking capped, SECURITY.md added, `cargo audit` in CI (no vulnerabilities, 8 warnings recorded in the audit).
