@@ -453,3 +453,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - See docs/log4shell.md. Tested: unit tests, real command lines. Not started in-game.
 - Not done yet: LWJGL arm64 native replacement for old versions, system GLFW/OpenAL option for Wayland.
 - Java 4 (rest): `launch-options --system-glfw/--system-openal`. Done for Java 4: Log4Shell, system libs, legacy assets (existing). Not done: bundling newer LWJGL arm64 natives for old versions.
+
+## Java 5: optimized profile
+- `koko optimize`, `koko optimize-list`; see docs/optimize.md. Tested: unit tests, real Modrinth installs on Fabric 1.20.4. Not tested: in-game, GUI button not done.

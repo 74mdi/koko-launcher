@@ -382,6 +382,31 @@ enum Cmd {
         #[command(subcommand)]
         cmd: SkinCmd,
     },
+    /// One-click optimized profile: install the performance mods (Sodium, Lithium, ...) for an instance.
+    Optimize {
+        instance: String,
+        /// Show what would be installed, change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Also set a JVM preset (for example balanced).
+        #[arg(long)]
+        jvm_preset: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show or edit the list the optimized profile installs for a loader.
+    OptimizeList {
+        /// fabric, quilt, forge or neoforge
+        loader: String,
+        #[arg(long)]
+        add: Vec<String>,
+        #[arg(long)]
+        remove: Vec<String>,
+        #[arg(long)]
+        reset: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// JVM flag presets: list them, or apply one to an instance (with warnings).
     JvmPreset {
         #[command(subcommand)]
@@ -1130,6 +1155,112 @@ async fn run(cli: Cli) -> R<()> {
                     );
                     for n in p.notes {
                         println!("  - {n}");
+                    }
+                }
+            }
+        }
+        Cmd::OptimizeList {
+            loader,
+            add,
+            remove,
+            reset,
+            json,
+        } => {
+            let kind = loader_kind(&loader)?;
+            let l = if add.is_empty() && remove.is_empty() && !reset {
+                koko_core::optimize::list(&layout, kind)
+            } else {
+                koko_core::optimize::edit(&layout, kind, &add, &remove, reset)?
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&l)?);
+            } else {
+                for s in l {
+                    println!("{s}");
+                }
+            }
+        }
+        Cmd::Optimize {
+            instance,
+            dry_run,
+            jvm_preset,
+            json,
+        } => {
+            let mut inst = find(&layout, &instance)?;
+            let kind = inst.config.loader.kind;
+            if inst.is_bedrock() || kind == LoaderKind::Vanilla {
+                return Err(
+                    "optimized profiles need a Fabric, Quilt, Forge or NeoForge instance".into(),
+                );
+            }
+            let slugs = koko_core::optimize::list(&layout, kind);
+            if slugs.is_empty() {
+                return Err("no optimized list for this loader".into());
+            }
+            let dl = downloader(&settings)?;
+            let m = koko_core::modrinth::Modrinth::new(dl.clone());
+            let existing: std::collections::BTreeSet<String> = std::fs::read_dir(inst.mods_dir())
+                .map(|d| {
+                    d.flatten()
+                        .filter_map(|e| e.file_name().into_string().ok())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let out = koko_core::optimize::plan(
+                &m,
+                &slugs,
+                &kind.modrinth_slug(),
+                &inst.config.mc_version,
+                &existing,
+            )
+            .await;
+            if !dry_run {
+                let jobs: Vec<_> = out
+                    .iter()
+                    .flat_map(|o| o.files.iter())
+                    .map(|p| p.job(&inst.mods_dir()))
+                    .collect();
+                dl.run(jobs, None).await?;
+                if let Some(p) = &jvm_preset {
+                    let pr = launcher::find_preset(p)
+                        .ok_or("no such preset; see `koko jvm-preset list`")?;
+                    inst.config.jvm_args = launcher::preset_args(pr.name);
+                    inst.save()?;
+                }
+            }
+            if json {
+                let v: Vec<_> = out
+                    .iter()
+                    .map(|o| serde_json::json!({
+                        "mod": o.slug,
+                        "files": o.files.iter().map(|p| serde_json::json!({"file": p.filename, "dependency": p.is_dependency})).collect::<Vec<_>>(),
+                        "skipped": o.skipped,
+                    }))
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({"dry_run": dry_run, "results": v})
+                    )?
+                );
+            } else {
+                for o in &out {
+                    match &o.skipped {
+                        Some(why) => println!("skipped {}: {why}", o.slug),
+                        None if o.files.is_empty() => println!("have    {}", o.slug),
+                        None => {
+                            for p in &o.files {
+                                println!(
+                                    "{} {}",
+                                    if dry_run {
+                                        "would install"
+                                    } else {
+                                        "installed"
+                                    },
+                                    p.filename
+                                );
+                            }
+                        }
                     }
                 }
             }

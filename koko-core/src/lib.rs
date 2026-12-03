@@ -33,6 +33,7 @@ pub mod modupdate;
 pub mod mrpack;
 pub mod nbt;
 pub mod notify;
+pub mod optimize;
 pub mod optsync;
 pub mod prism;
 pub mod serverlist;
