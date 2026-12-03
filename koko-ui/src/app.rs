@@ -128,6 +128,8 @@ enum Msg {
     Launch,
     Stop,
     Progress(usize, usize),
+    BedrockProgress(u64, u64),
+    BedrockSetupDone(Result<String, String>),
     GameLine(String),
     GameExit(Option<i32>),
     LaunchFailed(String),
@@ -226,6 +228,8 @@ struct App {
     // launch
     running: bool,
     progress: Option<(usize, usize)>,
+    bedrock_dl: Option<(u64, u64)>,
+    bedrock_busy: bool,
     log: Vec<String>,
     stop: Arc<Notify>,
     // account
@@ -325,6 +329,8 @@ impl App {
             new_loader: LoaderChoice(LoaderKind::Fabric),
             running: false,
             progress: None,
+            bedrock_dl: None,
+            bedrock_busy: false,
             log: Vec::new(),
             stop: Arc::new(Notify::new()),
             account,
@@ -655,6 +661,20 @@ impl App {
             Msg::Launch => return self.launch(),
             Msg::Stop => self.stop.notify_one(),
             Msg::Progress(d, t) => self.progress = Some((d, t)),
+            Msg::BedrockProgress(d, t) => self.bedrock_dl = Some((d, t)),
+            Msg::BedrockSetupDone(r) => {
+                self.bedrock_busy = false;
+                self.bedrock_dl = None;
+                match r {
+                    Ok(label) => {
+                        self.log.push(format!("{label} is ready"));
+                        return self.launch();
+                    }
+                    Err(e) => {
+                        self.note = Some(format!("could not set up mcpelauncher: {e}"));
+                    }
+                }
+            }
             Msg::GameLine(l) => {
                 self.progress = None;
                 self.log.push(l);
@@ -1150,7 +1170,7 @@ impl App {
             return Task::none();
         };
         if inst.is_bedrock() {
-            return match koko_core::bedrock::detect() {
+            match koko_core::bedrock::detect(&self.layout.root) {
                 Some(b) => {
                     let label = b.label();
                     match b.command().spawn() {
@@ -1163,16 +1183,54 @@ impl App {
                         }
                         Err(e) => self.note = Some(format!("could not start mcpelauncher: {e}")),
                     }
-                    Task::none()
+                    return Task::none();
                 }
                 None => {
-                    self.note = Some(format!(
-                        "mcpelauncher not found: {}",
-                        koko_core::bedrock::INSTALL_HINT
+                    // Koko sets mcpelauncher up itself: download the official
+                    // build once, unpack it, then come back here to start it.
+                    if self.bedrock_busy {
+                        return Task::none();
+                    }
+                    self.bedrock_busy = true;
+                    self.bedrock_dl = None;
+                    self.note = None;
+                    self.log.push(format!(
+                        "getting mcpelauncher v{} (official build, one time) ...",
+                        koko_core::bedrock::MCPE_VERSION
                     ));
-                    Task::none()
+                    let root = self.layout.root.clone();
+                    let settings = self.settings.clone();
+                    let stream = iced::stream::channel(
+                        16,
+                        async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+                            use iced::futures::SinkExt;
+                            let dl = match service::downloader(&settings) {
+                                Ok(dl) => dl,
+                                Err(e) => {
+                                    let _ = out.send(Msg::BedrockSetupDone(Err(e))).await;
+                                    return;
+                                }
+                            };
+                            let tx = std::sync::Arc::new(std::sync::Mutex::new(out.clone()));
+                            let cb: koko_download::OnProgress =
+                                std::sync::Arc::new(move |p: koko_download::Progress| {
+                                    if let Ok(mut tx) = tx.lock() {
+                                        let _ = tx.try_send(Msg::BedrockProgress(
+                                            p.bytes_done,
+                                            p.bytes_total,
+                                        ));
+                                    }
+                                });
+                            let r = koko_core::bedrock::install(&root, &dl, Some(cb))
+                                .await
+                                .map(|b| b.label())
+                                .map_err(|e| e.to_string());
+                            let _ = out.send(Msg::BedrockSetupDone(r)).await;
+                        },
+                    );
+                    return Task::stream(stream);
                 }
-            };
+            }
         }
         if self.running {
             return Task::none();
@@ -1555,19 +1613,31 @@ impl App {
         .spacing(design::SPACE_2)]
         .spacing(design::SPACE_3);
         if inst.is_bedrock() {
-            let backend = koko_core::bedrock::detect();
+            let backend = koko_core::bedrock::detect(&self.layout.root);
             c = c.push(label(
                 p,
                 match &backend {
                     Some(b) => format!("mcpelauncher found: {}", b.label()),
-                    None => format!(
-                        "mcpelauncher not found. Install it first: {}",
-                        koko_core::bedrock::INSTALL_HINT
-                    ),
+                    None => {
+                        "mcpelauncher not set up yet - press play and Koko gets it for you (official build, one time)".to_string()
+                    }
                 },
             ));
+            if let Some((d, t)) = self.bedrock_dl {
+                let mb = |b: u64| b / 1_000_000;
+                c = c.push(label(
+                    p,
+                    format!("downloading mcpelauncher {} / {} MB", mb(d), mb(t)),
+                ));
+                c = c.push(progress_bar(0.0..=(t.max(1) as f32), d as f32));
+            }
             c = c.push(
                 text(koko_core::bedrock::REQUIREMENTS)
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+            );
+            c = c.push(
+                text(koko_core::bedrock::BUNDLE_NOTICE)
                     .size(design::TEXT_SM)
                     .color(p.ink3),
             );
