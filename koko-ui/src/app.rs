@@ -711,11 +711,16 @@ impl App {
                 }
             }
             Msg::Pick(i) => {
+                // the live log buffer belongs to the previous instance's launch
+                if self.selected != Some(i) {
+                    self.log.clear();
+                }
                 self.selected = Some(i);
                 self.page = Page::Instances;
                 self.tab = Tab::Play;
                 self.creating = false;
                 self.note = None;
+                self.reload_logs();
                 return self.sync_selection();
             }
             Msg::Tab(t) => {

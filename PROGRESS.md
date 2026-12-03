@@ -496,3 +496,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Installed mod icons (tested)
 - koko-core `mods::read_icon` pulls the icon embedded in the jar: Fabric `icon` (string or size map, largest wins), Quilt `metadata.icon`, Forge/NeoForge `logoFile`. Unit tested (fabric string, size map, missing entry, missing field, forge logoFile) and verified against 29 real Adrenaline jars: 28 carried icons.
 - GUI shows the real jar icon next to each installed mod; jars without an icon stay text-only (no fake placeholders). Verified in Xvfb (/downloads/shots/g14-mod-icons.png). Debugging note: earlier screenshots were of a stale binary; a full `cargo build` refresh fixed it.
+
+## Stale log on instance switch (code fix, GUI verify pending)
+- Switching instances kept showing the previous instance's log: the live launch buffer `self.log` is global and Pick never cleared it, and the log file list was only reloaded when entering the logs tab. Msg::Pick now clears the live buffer when the selection actually changes (a running game's log survives re-clicking its own instance) and always reloads the log file list for the newly selected instance.
