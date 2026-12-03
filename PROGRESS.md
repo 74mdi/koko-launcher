@@ -354,3 +354,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## CI status checkpoint (3:35 UTC)
 - Run 47139270323: Linux x64/arm64, macOS arm64, fuzz, audit, deny, site, design are green. Windows x64 failed on two koko-launch command tests that hard-coded the `:` classpath separator (Windows uses `;`). Test-only; fixed locally (committed, NOT pushed yet, to let windows-11-arm and macos-15-intel finish).
 - Next: accounts and skins. Microsoft skin and cape manager (profile read, skin upload with a hand-built multipart body, cape select or hide, PNG size check) with mock-server tests and `koko skin ...` with --json. No Ely.by, authlib-injector or skin servers. Real upload needs a signed-in Microsoft account, so it stays unverified against the live service.
+
+## Phase 2: accounts and skins (first pass)
+- `koko-core::skins` and `koko skin show|set|cape` (--json on show). Mock tested (7 tests). The real upload is NOT verified: it needs a signed-in Microsoft account.
+- Offline profiles have no skin to manage and say so plainly. No Ely.by, authlib-injector or skin servers.

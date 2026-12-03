@@ -30,6 +30,7 @@ pub mod servers;
 pub mod service;
 pub mod settings;
 pub mod shortcut;
+pub mod skins;
 pub mod tune;
 pub mod update;
 pub mod uri;

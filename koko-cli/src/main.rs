@@ -27,6 +27,27 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum SkinCmd {
+    /// Show the active Microsoft account's skin and capes.
+    Show {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Upload a PNG skin (64x64 or 64x32). Variant is classic or slim.
+    Set {
+        png: PathBuf,
+        #[arg(long, default_value = "classic")]
+        variant: String,
+    },
+    /// Wear one of your capes by its id (see `koko skin show`), or take it off with --none.
+    Cape {
+        id: Option<String>,
+        #[arg(long)]
+        none: bool,
+    },
+}
+
+#[derive(Subcommand)]
 #[allow(clippy::large_enum_variant)]
 enum InstanceCmd {
     /// List instances. Filter by group or by text in the name, notes or group.
@@ -186,6 +207,11 @@ enum Cmd {
     /// List accounts (same as `account list`).
     #[command(hide = true)]
     Accounts,
+    /// Skin and cape for the active Microsoft account. Offline profiles have none.
+    Skin {
+        #[command(subcommand)]
+        cmd: SkinCmd,
+    },
     /// Manage instances: list, show, duplicate, rename, delete, set, shortcut.
     Instance {
         #[command(subcommand)]
@@ -710,6 +736,7 @@ async fn run(cli: Cli) -> R<()> {
         Cmd::Accounts => account_cmd(&layout, AccountCmd::List { json: false })?,
         Cmd::Account { cmd } => account_cmd(&layout, cmd)?,
         Cmd::Instance { cmd } => instance_cmd(&layout, cmd)?,
+        Cmd::Skin { cmd } => skin_cmd(&layout, &settings, cmd).await?,
         Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
         Cmd::LaunchOptions {
             instance,
@@ -1836,4 +1863,70 @@ fn toggle_mod(
         )
         .into()),
     }
+}
+
+async fn skin_cmd(
+    layout: &Layout,
+    settings: &Settings,
+    cmd: SkinCmd,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use koko_core::skins::{SkinApi, Variant};
+    let accounts = Accounts::load(&layout.accounts_file())?;
+    match accounts.active_account() {
+        Some(a) if a.kind == koko_core::accounts::AccountKind::Microsoft => {}
+        Some(_) => {
+            return Err("skins belong to a Microsoft account. The active profile is offline, so there is nothing to change. Sign in with `koko login` and pick that account with `koko account use`.".into())
+        }
+        None => return Err("no account yet. Sign in with `koko login`".into()),
+    }
+    let acct = koko_core::service::launch_account(layout, settings, &Keychain).await?;
+    let api = SkinApi::new(downloader(settings)?);
+    match cmd {
+        SkinCmd::Show { json } => {
+            let p = api.profile(&acct.access_token).await?;
+            if json {
+                let skin = p
+                    .active_skin()
+                    .map(|s| serde_json::json!({"id": s.id, "variant": s.variant, "url": s.url}));
+                let capes: Vec<_> = p.capes.iter().map(|c| serde_json::json!({"id": c.id, "alias": c.alias, "active": c.state == "ACTIVE"})).collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({"name": p.name, "skin": skin, "capes": capes})
+                    )?
+                );
+            } else {
+                println!("{}", p.name);
+                match p.active_skin() {
+                    Some(s) => println!("skin   {} ({})", s.variant.to_lowercase(), s.url),
+                    None => println!("skin   none"),
+                }
+                for c in &p.capes {
+                    println!(
+                        "cape   {} {} {}",
+                        c.id,
+                        c.alias,
+                        if c.state == "ACTIVE" { "(worn)" } else { "" }
+                    );
+                }
+            }
+        }
+        SkinCmd::Set { png, variant } => {
+            let v = Variant::parse(&variant).ok_or("--variant is classic or slim")?;
+            let bytes = std::fs::read(&png)?;
+            api.set_skin_png(&acct.access_token, v, &bytes).await?;
+            println!("skin uploaded");
+        }
+        SkinCmd::Cape { id, none } => {
+            if none {
+                api.hide_cape(&acct.access_token).await?;
+                println!("cape removed");
+            } else {
+                let id = id.ok_or("give a cape id, or --none")?;
+                api.set_cape(&acct.access_token, &id).await?;
+                println!("cape changed");
+            }
+        }
+    }
+    Ok(())
 }
