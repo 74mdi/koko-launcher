@@ -196,6 +196,8 @@ enum Msg {
     SetCfKey(String),
     ApkPath(String),
     AutoUpdate,
+    GameStarted,
+    OnLaunch(&'static str),
     AutoUpdateDone(Vec<String>),
     ToggleAutoKoko(bool),
     ToggleAutoMcpe(bool),
@@ -245,6 +247,7 @@ struct App {
     layout: Layout,
     settings: Settings,
     theme: DTheme,
+    minimized_for_game: bool,
     page: Page,
     tab: Tab,
     instances: Vec<Instance>,
@@ -360,6 +363,7 @@ impl App {
             layout,
             settings,
             theme,
+            minimized_for_game: false,
             page: Page::Instances,
             tab: Tab::Play,
             instances,
@@ -730,18 +734,26 @@ impl App {
                 }
             }
             Msg::GameExit(code) => {
+                let mut restore = Task::none();
                 if let Some(tx) = &self.presence {
                     let _ = tx.send(crate::presence::Cmd::Stop);
                 }
                 self.running = false;
                 self.progress = None;
                 self.log.push(format!("game exited with {code:?}"));
+                if std::mem::take(&mut self.minimized_for_game) {
+                    restore = iced::window::latest().then(|id| match id {
+                        Some(id) => iced::window::minimize(id, false),
+                        None => Task::none(),
+                    });
+                }
                 let joined = self.log.join("\n");
                 for h in koko_launch::analyze(&joined) {
                     self.log.push(format!("{}: {}", h.title, h.advice));
                 }
                 self.instances = load_instances(&self.layout);
                 self.refresh_inst_icons();
+                return restore;
             }
             Msg::LaunchFailed(e) => {
                 if let Some(tx) = &self.presence {
@@ -998,6 +1010,23 @@ impl App {
             Msg::SetCfKey(k) => self.cf_key = k,
             Msg::SetDiscordId(v) => self.discord_id = v,
             Msg::ApkPath(v) => self.apk_path = v,
+            Msg::OnLaunch(v) => {
+                self.settings.on_game_launch = v.into();
+                self.save_settings();
+            }
+            Msg::GameStarted => {
+                return match self.settings.on_game_launch.as_str() {
+                    "minimize" => {
+                        self.minimized_for_game = true;
+                        iced::window::latest().then(|id| match id {
+                            Some(id) => iced::window::minimize(id, true),
+                            None => Task::none(),
+                        })
+                    }
+                    "close" => iced::exit(),
+                    _ => Task::none(),
+                };
+            }
             Msg::ToggleAutoKoko(on) => {
                 self.settings.auto_update_koko = on;
                 self.save_settings();
@@ -1505,6 +1534,7 @@ impl App {
                     }
                 };
                 let started = koko_core::instance::now();
+                let _ = out.send(Msg::GameStarted).await;
                 loop {
                     tokio::select! {
                         e = erx.recv() => match e {
@@ -2575,6 +2605,14 @@ impl App {
             label(p, "doctor"),
             btn(p, "run checks", Kind::Quiet, Some(Msg::RunDoctor)),
             checks,
+            label(p, "when a game starts"),
+            row![
+                btn(p, "keep open", if self.settings.on_game_launch == "keep" { Kind::Primary } else { Kind::Quiet }, Some(Msg::OnLaunch("keep"))),
+                btn(p, "minimize", if self.settings.on_game_launch == "minimize" { Kind::Primary } else { Kind::Quiet }, Some(Msg::OnLaunch("minimize"))),
+                btn(p, "close launcher", if self.settings.on_game_launch == "close" { Kind::Primary } else { Kind::Quiet }, Some(Msg::OnLaunch("close"))),
+            ]
+            .spacing(design::SPACE_2),
+            text("Closing the launcher leaves the game running, but playtime for that session is not recorded.").size(design::TEXT_SM),
             label(p, "updates"),
             toggler(self.settings.auto_update_koko)
                 .label("update Koko automatically (checksum verified, never during a launch)")

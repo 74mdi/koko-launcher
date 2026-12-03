@@ -22,6 +22,8 @@ pub struct Settings {
     pub check_launcher_updates: bool,
     /// Download, verify and install a newer Koko release by itself when one is found.
     pub auto_update_koko: bool,
+    /// What the launcher does once a game has started: `keep`, `minimize` or `close`.
+    pub on_game_launch: String,
     /// Keep the official mcpelauncher build current for Bedrock instances.
     pub auto_update_mcpelauncher: bool,
     pub fetch_version_manifest: bool,
@@ -56,6 +58,7 @@ impl Default for Settings {
             jvm_preset: "vanilla".into(),
             check_launcher_updates: true,
             auto_update_koko: true,
+            on_game_launch: "keep".into(),
             auto_update_mcpelauncher: true,
             fetch_version_manifest: true,
             fetch_mod_apis: true,
