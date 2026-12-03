@@ -314,4 +314,5 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Unit tested: compose order, missing tool, prime env only on Linux, X11 prefix, unknown id. CLI tested by hand: set and read back across runs, bad tool name rejected, --available --json.
 - NOT tested: an actual launch under gamemoderun, mangohud, or on a Wayland session or NVIDIA GPU (none on this machine).
 - Already present before this: Java auto-pick by required major with managed Adoptium download, memory suggestion (UI), JVM presets (performance, modded), free-form wrapper string.
-- Not done: UI controls for tools and X11, memory auto-tune applied at launch when unset, system-GLFW Wayland path.
+- Memory auto-tune now applies at launch when the instance has no max memory (compile and gate only; the formula is unit tested, the launch path is not exercised).
+- Not done: UI controls for tools and X11, system-GLFW Wayland path.

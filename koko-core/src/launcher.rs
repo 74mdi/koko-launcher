@@ -125,7 +125,13 @@ pub async fn prepare(
         natives_dir,
         classpath: prepared.classpath.clone(),
         min_mem_mb: cfg.min_mem_mb,
-        max_mem_mb: cfg.max_mem_mb,
+        max_mem_mb: cfg.max_mem_mb.or_else(|| {
+            // Nothing chosen: size the heap from RAM and the number of mods.
+            let mods = std::fs::read_dir(inst.game_dir().join("mods"))
+                .map(|d| d.flatten().count())
+                .unwrap_or(0);
+            Some(crate::tune::suggest_mem_mb(crate::tune::total_ram_mb(), mods) as u32)
+        }),
         extra_jvm: cfg.jvm_args.clone(),
         extra_game: Vec::new(),
         width: cfg.width,
