@@ -2043,8 +2043,11 @@ impl App {
             self.tab_btn(p, "options", Tab::Options),
         ]
         .spacing(design::SPACE_1);
-        let bedrock_only =
-            inst.is_bedrock() && !matches!(self.tab, Tab::Play | Tab::Worlds | Tab::Packs | Tab::Options);
+        let bedrock_only = inst.is_bedrock()
+            && !matches!(
+                self.tab,
+                Tab::Play | Tab::Worlds | Tab::Packs | Tab::Options
+            );
         let content: Element<Msg> = match (self.tab, bedrock_only) {
             (Tab::Play, _) => self.play_view(p, inst),
             (_, true) => label(
