@@ -147,6 +147,10 @@ fn downloader(settings: &Settings) -> R<Downloader> {
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--credits") {
+        println!("{CREDITS}");
+        return;
+    }
     let cli = Cli::parse();
     if let Err(e) = run(cli).await {
         eprintln!("error: {e}");
