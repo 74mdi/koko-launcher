@@ -5,6 +5,30 @@ use koko_download::Downloader;
 
 const LATEST: &str = "https://api.github.com/repos/74mdi/koko-launcher/releases/latest";
 
+/// Where the release feed lives. `KOKO_UPDATE_API` overrides it so the whole
+/// update path can be exercised against a test release (and a mirror).
+fn latest_url() -> String {
+    std::env::var("KOKO_UPDATE_API").unwrap_or_else(|_| LATEST.to_string())
+}
+
+/// Where a release's files are downloaded from. `KOKO_UPDATE_BASE`
+/// overrides it (used verbatim, no tag appended).
+fn download_base(tag: &str) -> String {
+    std::env::var("KOKO_UPDATE_BASE").unwrap_or_else(|_| {
+        format!("https://github.com/74mdi/koko-launcher/releases/download/{tag}")
+    })
+}
+
+/// The release tarball name for this CPU.
+pub fn tarball_name(ver: &str) -> Option<String> {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x86_64",
+        "aarch64" => "aarch64",
+        _ => return None,
+    };
+    Some(format!("koko-launcher-{ver}-linux-{arch}.tar.gz"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseInfo {
     pub tag: String,
@@ -25,7 +49,7 @@ pub fn version_parts(s: &str) -> Option<(u64, u64, u64)> {
 
 pub async fn check(dl: &Downloader, current: &str) -> Result<ReleaseInfo, CoreError> {
     let body = dl
-        .get_text(LATEST)
+        .get_text(&latest_url())
         .await
         .map_err(|e| CoreError::Invalid(format!("update check failed: {e}")))?;
     let v: serde_json::Value =
@@ -94,15 +118,14 @@ pub async fn apply(dl: &Downloader, current: &str) -> Result<String, CoreError> 
         return Ok(format!("koko {current} is already the latest release"));
     }
     let ver = info.tag.trim_start_matches('v');
-    let base = format!(
-        "https://github.com/74mdi/koko-launcher/releases/download/{}",
-        info.tag
-    );
+    let base = download_base(&info.tag);
     let sums = dl
         .get_text(&format!("{base}/SHA256SUMS"))
         .await
         .map_err(|e| CoreError::Invalid(format!("could not fetch SHA256SUMS: {e}")))?;
-    let tarname = format!("koko-launcher-{ver}-linux-x86_64.tar.gz");
+    let tarname = tarball_name(ver).ok_or_else(|| {
+        CoreError::Invalid("no release build for this CPU, download from the release page".into())
+    })?;
     let want = find_sha(&sums, &tarname)
         .ok_or_else(|| CoreError::Invalid(format!("{tarname} not in SHA256SUMS")))?;
 
@@ -122,28 +145,92 @@ pub async fn apply(dl: &Downloader, current: &str) -> Result<String, CoreError> 
         .map_err(CoreError::Io)?;
 
     let exe = std::env::current_exe()?;
-    let mut done = Vec::new();
+    let dir = exe
+        .parent()
+        .ok_or_else(|| CoreError::Invalid("cannot find the install folder".into()))?
+        .to_path_buf();
+    // Packaged installs (deb, rpm) live in folders only root can write; the
+    // package manager owns those, so say so instead of failing halfway.
+    let probe = dir.join(".koko-write-test");
+    if fs::write(&probe, b"").is_err() {
+        return Err(CoreError::Invalid(format!(
+            "{} is not writable, so Koko cannot replace itself here. Update with your package manager or download {} from {}",
+            dir.display(),
+            info.tag,
+            info.url
+        )));
+    }
+    let _ = fs::remove_file(&probe);
+
+    // Every replacement is verified before anything is swapped.
+    let mut plan = Vec::new();
     for name in ["koko", "koko-launcher"] {
-        let target = if name == "koko" {
-            exe.clone()
-        } else {
-            exe.with_file_name(name)
-        };
+        let target = dir.join(name);
         if !target.exists() {
             continue;
         }
         let new = find_file(&root, name, 4)
             .ok_or_else(|| CoreError::Invalid(format!("{name} not in the tarball")))?;
-        staged_replace(&new, &target)?;
-        done.push(target.display().to_string());
+        plan.push((target, new, name));
     }
-    fs::remove_dir_all(&tmp).ok();
-    if done.is_empty() {
+    if plan.is_empty() {
         return Err(CoreError::Invalid(
             "found no installed binaries to replace".into(),
         ));
     }
-    Ok(format!("updated to {} ({})", info.tag, done.join(", ")))
+    // The CLI can say its own version without a display: it must report the
+    // release we just downloaded, which also catches a wrong-CPU build.
+    if let Some((_, new, _)) = plan.iter().find(|(_, _, n)| *n == "koko") {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(new, fs::Permissions::from_mode(0o755))?;
+        let out = std::process::Command::new(new).arg("--version").output()?;
+        let said = String::from_utf8_lossy(&out.stdout);
+        if !out.status.success() || !said.contains(ver) {
+            return Err(CoreError::Invalid(format!(
+                "the downloaded koko does not report {ver} (it said {:?}); nothing was replaced",
+                said.lines().next().unwrap_or("")
+            )));
+        }
+    }
+
+    // Swap with a backup of each old binary; undo everything if one fails.
+    // Replacing by rename leaves a running process untouched, so a launch in
+    // progress keeps going on the old copy.
+    let mut swapped: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    let mut done = Vec::new();
+    for (target, new, _) in &plan {
+        let backup = target.with_extension("koko-old");
+        let step = (|| -> Result<(), CoreError> {
+            fs::copy(target, &backup)?;
+            staged_replace(new, target)?;
+            Ok(())
+        })();
+        match step {
+            Ok(()) => {
+                swapped.push((target.clone(), backup));
+                done.push(target.display().to_string());
+            }
+            Err(e) => {
+                for (t, b) in &swapped {
+                    let _ = fs::rename(b, t);
+                }
+                let _ = fs::remove_file(&backup);
+                return Err(CoreError::Invalid(format!(
+                    "update failed on {}, previous version restored: {e}",
+                    target.display()
+                )));
+            }
+        }
+    }
+    for (_, b) in &swapped {
+        let _ = fs::remove_file(b);
+    }
+    fs::remove_dir_all(&tmp).ok();
+    Ok(format!(
+        "updated to {} ({}); it takes effect the next time you start Koko",
+        info.tag,
+        done.join(", ")
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -172,6 +259,13 @@ mod tests {
         );
         assert_eq!(find_sha(sums, "other.deb"), Some("bbb222".to_string()));
         assert_eq!(find_sha(sums, "missing"), None);
+    }
+
+    #[test]
+    fn tarball_name_follows_the_cpu() {
+        let n = tarball_name("0.1.7").unwrap();
+        assert!(n.starts_with("koko-launcher-0.1.7-linux-"));
+        assert!(n.ends_with(".tar.gz"));
     }
 
     #[test]
