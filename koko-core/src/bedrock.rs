@@ -130,8 +130,14 @@ impl Backend {
     pub fn label(&self) -> String {
         match self {
             Backend::Bundled(_) => format!("mcpelauncher-client v{MCPE_VERSION} (comes with Koko)"),
-            Backend::Managed(_) => {
-                format!("mcpelauncher-client v{MCPE_VERSION} (downloaded by Koko)")
+            Backend::Managed(root) => {
+                let v = root
+                    .parent()
+                    .and_then(|d| std::fs::read_to_string(d.join("version.txt")).ok())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| MCPE_VERSION.to_string());
+                format!("mcpelauncher-client v{v} (downloaded by Koko)")
             }
             Backend::Native(p) => format!("mcpelauncher-client ({})", p.display()),
         }
@@ -280,11 +286,13 @@ fn on_path(name: &str) -> Option<PathBuf> {
 
 /// Find a usable mcpelauncher: Koko's own copy first, then the system's.
 pub fn detect(data_dir: &Path) -> Option<Backend> {
-    if let Some(p) = bundled_root() {
-        return Some(Backend::Bundled(p));
-    }
+    // A copy Koko downloaded or updated itself wins over the shipped one:
+    // it only exists because it is newer or the package had none.
     if let Some(p) = managed_root(data_dir) {
         return Some(Backend::Managed(p));
+    }
+    if let Some(p) = bundled_root() {
+        return Some(Backend::Bundled(p));
     }
     on_path("mcpelauncher-client").map(Backend::Native)
 }
@@ -352,7 +360,187 @@ pub async fn install(
             "no mcpelauncher-client in the build".to_string(),
         ));
     }
+    let _ = std::fs::write(data_dir.join("bedrock").join("version.txt"), MCPE_VERSION);
     Ok(Backend::Managed(target))
+}
+
+/// A newer official build found upstream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpstreamRelease {
+    pub tag: String,
+    /// `1.1.1.802` style.
+    pub version: String,
+    pub asset_name: String,
+    pub url: String,
+    pub size: u64,
+}
+
+const MCPE_API_LATEST: &str =
+    "https://api.github.com/repos/minecraft-linux/appimage-builder/releases/latest";
+
+/// Parse `1.1.1.802` or `v1.1.1-802` into comparable numbers.
+pub fn mcpe_version_parts(s: &str) -> Option<Vec<u64>> {
+    let s = s.trim().trim_start_matches('v').replace('-', ".");
+    let parts: Option<Vec<u64>> = s.split('.').map(|p| p.parse().ok()).collect();
+    parts.filter(|p| !p.is_empty())
+}
+
+/// The version of the copy Koko would start now (managed copy, else the
+/// shipped one).
+pub fn installed_version(data_dir: &Path) -> String {
+    std::fs::read_to_string(data_dir.join("bedrock").join("version.txt"))
+        .map(|s| s.trim().to_string())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| MCPE_VERSION.to_string())
+}
+
+/// Ask upstream whether a newer official build exists. `None` means up to
+/// date. `KOKO_MCPE_API` points the check at another release feed (tests).
+pub async fn check_update(
+    dl: &Downloader,
+    data_dir: &Path,
+) -> Result<Option<UpstreamRelease>, BedrockError> {
+    let api = std::env::var("KOKO_MCPE_API").unwrap_or_else(|_| MCPE_API_LATEST.to_string());
+    let body = dl
+        .get_text(&api)
+        .await
+        .map_err(|e| BedrockError::Unpack(format!("update check failed: {e}")))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| BedrockError::Unpack(e.to_string()))?;
+    let tag = v["tag_name"].as_str().unwrap_or_default().to_string();
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x86_64",
+        "aarch64" => "arm64",
+        _ => return Err(BedrockError::UnsupportedArch(std::env::consts::ARCH)),
+    };
+    let version = tag.trim_start_matches('v').replace('-', ".");
+    let want = format!("Minecraft_Bedrock_Launcher-{arch}-v{version}.AppImage");
+    let asset = v["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(want.as_str())))
+        .ok_or_else(|| BedrockError::Unpack(format!("release {tag} has no {want}")))?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .ok_or_else(|| BedrockError::Unpack("asset has no download url".into()))?
+        .to_string();
+    let size = asset["size"].as_u64().unwrap_or(0);
+    let newer = match (
+        mcpe_version_parts(&version),
+        mcpe_version_parts(&installed_version(data_dir)),
+    ) {
+        (Some(n), Some(c)) => n > c,
+        _ => false,
+    };
+    Ok(newer.then_some(UpstreamRelease {
+        tag,
+        version,
+        asset_name: want,
+        url,
+        size,
+    }))
+}
+
+/// Download, unpack and test a newer official build next to the current
+/// one, then swap it in. Any failure before the swap leaves the working
+/// copy untouched; a failed swap is rolled back. Upstream publishes no
+/// checksums, so the checks are the exact size from the release feed, a
+/// clean unpack and `mcpelauncher-client --version` running from the new
+/// tree. Never call this while a Bedrock game is running.
+pub async fn update(
+    data_dir: &Path,
+    dl: &Downloader,
+    rel: &UpstreamRelease,
+    on_progress: Option<OnProgress>,
+) -> Result<Backend, BedrockError> {
+    let bedrock_dir = data_dir.join("bedrock");
+    tokio::fs::create_dir_all(&bedrock_dir).await?;
+    let archive = bedrock_dir.join(format!("update-{}", rel.asset_name));
+    let staging = bedrock_dir.join("mcpelauncher.new");
+    let scratch = bedrock_dir.join("update-unpack");
+    let cleanup = || async {
+        let _ = tokio::fs::remove_file(&archive).await;
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = tokio::fs::remove_dir_all(&scratch).await;
+    };
+    let mut job = Job::new(rel.url.clone(), &archive);
+    if rel.size > 0 {
+        job = job.size(rel.size);
+    }
+    if let Err(e) = dl.run(vec![job], on_progress).await {
+        cleanup().await;
+        return Err(e.into());
+    }
+    let r = stage_and_swap(data_dir, &archive, &staging, &scratch, &rel.version).await;
+    cleanup().await;
+    r
+}
+
+async fn stage_and_swap(
+    data_dir: &Path,
+    archive: &Path,
+    staging: &Path,
+    scratch: &Path,
+    version: &str,
+) -> Result<Backend, BedrockError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(archive)?.permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(archive, perms)?;
+    }
+    let _ = tokio::fs::remove_dir_all(scratch).await;
+    let _ = tokio::fs::remove_dir_all(staging).await;
+    tokio::fs::create_dir_all(scratch).await?;
+    let out = tokio::process::Command::new(archive)
+        .arg("--appimage-extract")
+        .current_dir(scratch)
+        .output()
+        .await?;
+    if !out.status.success() {
+        return Err(BedrockError::Unpack(format!(
+            "the new build would not unpack: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    tokio::fs::rename(scratch.join("squashfs-root"), staging).await?;
+    trim_to_headless(staging)?;
+    let probe = Backend::Managed(staging.to_path_buf());
+    // `--version` prints the build even without a display, then exits
+    // non-zero while it fails to open one, so judge by what it says.
+    let ok = tokio::process::Command::new(probe.client())
+        .arg("--version")
+        .env("LD_LIBRARY_PATH", staging.join("usr/lib"))
+        .output()
+        .await
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout).contains("mcpelauncher-client")
+                || String::from_utf8_lossy(&o.stderr).contains("mcpelauncher-client")
+        })
+        .unwrap_or(false);
+    if !ok {
+        return Err(BedrockError::Unpack(
+            "the new build's mcpelauncher-client does not run here; keeping the current copy"
+                .into(),
+        ));
+    }
+    let live = managed_dir(data_dir);
+    let old = data_dir.join("bedrock").join("mcpelauncher.old");
+    let _ = tokio::fs::remove_dir_all(&old).await;
+    let had_live = live.exists();
+    if had_live {
+        tokio::fs::rename(&live, &old).await?;
+    }
+    if let Err(e) = tokio::fs::rename(staging, &live).await {
+        if had_live {
+            let _ = tokio::fs::rename(&old, &live).await;
+        }
+        return Err(e.into());
+    }
+    let _ = tokio::fs::write(data_dir.join("bedrock").join("version.txt"), version).await;
+    let _ = tokio::fs::remove_dir_all(&old).await;
+    Ok(Backend::Managed(live))
 }
 
 /// The CPU features mcpelauncher needs on x86_64 Linux, and which are present.
@@ -416,6 +604,23 @@ mod tests {
         assert!(!r.join("usr/lib/libQt5Core.so.5").exists());
         assert!(!r.join("usr/qml").exists());
         assert!(!r.join("AppRun").exists());
+    }
+
+    #[test]
+    fn mcpe_versions_compare() {
+        assert_eq!(mcpe_version_parts("v1.1.1-802"), Some(vec![1, 1, 1, 802]));
+        assert!(mcpe_version_parts("1.1.2.803") > mcpe_version_parts("1.1.1.802"));
+        assert!(mcpe_version_parts("1.1.1.9") < mcpe_version_parts("1.1.1.802"));
+        assert_eq!(mcpe_version_parts("junk"), None);
+    }
+
+    #[test]
+    fn installed_version_defaults_to_the_shipped_build() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(installed_version(tmp.path()), MCPE_VERSION);
+        std::fs::create_dir_all(tmp.path().join("bedrock")).unwrap();
+        std::fs::write(tmp.path().join("bedrock/version.txt"), "1.2.0.1\n").unwrap();
+        assert_eq!(installed_version(tmp.path()), "1.2.0.1");
     }
 
     #[test]

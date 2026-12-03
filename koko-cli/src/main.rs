@@ -63,6 +63,12 @@ enum Cmd {
         /// One or more .apk files from your own Google Play purchase.
         apks: Vec<std::path::PathBuf>,
     },
+    /// Check for a newer official mcpelauncher build and install it (keeps the old copy on failure).
+    BedrockUpdate {
+        /// Only look, do not install.
+        #[arg(long)]
+        check: bool,
+    },
     /// Add an offline account for developer testing (needs a Microsoft sign-in first).
     Offline {
         /// Player name (3-16 letters, digits or _).
@@ -493,6 +499,39 @@ async fn run(cli: Cli) -> R<()> {
                 "game files imported into {}",
                 koko_core::bedrock::game_dir(&layout.root).display()
             );
+        }
+        Cmd::BedrockUpdate { check } => {
+            let dl = downloader(&settings)?;
+            println!(
+                "installed: mcpelauncher v{}",
+                koko_core::bedrock::installed_version(&layout.root)
+            );
+            match koko_core::bedrock::check_update(&dl, &layout.root).await? {
+                None => println!("up to date"),
+                Some(rel) if check => {
+                    println!(
+                        "newer build available: {} ({} MB)",
+                        rel.tag,
+                        rel.size / 1_000_000
+                    )
+                }
+                Some(rel) => {
+                    println!("updating to {} ({} MB) ...", rel.tag, rel.size / 1_000_000);
+                    match koko_core::bedrock::update(&layout.root, &dl, &rel, None).await {
+                        Ok(b) => println!(
+                            "updated: {} (now v{})",
+                            b.label(),
+                            koko_core::bedrock::installed_version(&layout.root)
+                        ),
+                        Err(e) => {
+                            return Err(format!(
+                                "update failed, the previous copy is untouched: {e}"
+                            )
+                            .into())
+                        }
+                    }
+                }
+            }
         }
         Cmd::Offline { name } => {
             let mut a = Accounts::load(&layout.accounts_file())?;
