@@ -328,3 +328,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - CI: `fuzz` job runs every target 20 s. Test matrix widened to Linux x64/arm64, Windows x64/arm64, macOS arm64/x64. NOT YET RUN on the new runners; Windows and macOS test failures may appear and will be fixed from the CI logs.
 - Mocked-server integration tests already exist (koko-core/tests: auth chain, install, refresh) and use a local HTTP server.
 - Item 8: docs/compatibility.md widened (1.8.9, 1.14.4 unresolved, 1.18.2, 1.19.4, 1.20.4, 1.21.1, Fabric 1.21.4, platform table). All from real runs today on this machine.
+
+## Log viewer (Phase 1 item 9, part 1)
+- `koko logs <instance> [--list] [--file N] [--tail N] [--level info|warn|error] [--grep TEXT] [--json]`. Errors keep their stack trace lines. The in-app Logs tab already existed (file list, tail, refresh); it has no level or text filter yet.
+- Unit tested: level filter keeps the trace, case-insensitive search, level names. CLI run by hand on a small fake log.
+- Not done: UI filter box and level toggle, a pass over every error string for an action the user can take.

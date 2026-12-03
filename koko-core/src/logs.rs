@@ -59,6 +59,92 @@ pub fn read_log_tail(path: &Path, max_bytes: u64, max_lines: usize) -> Result<St
     Ok(lines[start..].join("\n"))
 }
 
+/// Severity of a log line, read from the usual `[12:00:00] [Thread/WARN]` or `WARN` markers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+impl Level {
+    pub fn parse(s: &str) -> Option<Level> {
+        match s.to_ascii_lowercase().as_str() {
+            "info" | "all" => Some(Level::Info),
+            "warn" | "warning" => Some(Level::Warn),
+            "error" | "fatal" => Some(Level::Error),
+            _ => None,
+        }
+    }
+}
+
+pub fn line_level(line: &str) -> Level {
+    if line.contains("/ERROR]")
+        || line.contains("/FATAL]")
+        || line.contains(" ERROR ")
+        || line.starts_with("Exception")
+        || line.contains("Exception in thread")
+        || line.trim_start().starts_with("Caused by:")
+    {
+        Level::Error
+    } else if line.contains("/WARN]") || line.contains(" WARN ") {
+        Level::Warn
+    } else {
+        Level::Info
+    }
+}
+
+/// Keep lines at or above `min` that contain `needle` (case-insensitive). Stack-trace lines
+/// (`at ...`, tab-indented) follow the level of the line above them, so an error keeps its trace.
+pub fn filter_lines(text: &str, min: Level, needle: Option<&str>) -> Vec<String> {
+    let needle = needle.map(str::to_lowercase);
+    let mut current = Level::Info;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let continuation = line.starts_with('\t') || line.trim_start().starts_with("at ");
+        if !continuation {
+            current = line_level(line);
+        }
+        if current < min {
+            continue;
+        }
+        if let Some(n) = &needle {
+            if !line.to_lowercase().contains(n) {
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    out
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+
+    const LOG: &str = "[12:00:00] [main/INFO]: starting\n[12:00:01] [main/WARN]: slow tick\n[12:00:02] [Render thread/ERROR]: boom\n\tat net.minecraft.Foo.bar(Foo.java:1)\n[12:00:03] [main/INFO]: done";
+
+    #[test]
+    fn errors_keep_their_stack_trace() {
+        let v = filter_lines(LOG, Level::Error, None);
+        assert_eq!(v.len(), 2);
+        assert!(v[1].contains("Foo.bar"));
+    }
+
+    #[test]
+    fn warn_includes_errors_and_search_is_case_insensitive() {
+        assert_eq!(filter_lines(LOG, Level::Warn, None).len(), 3);
+        assert_eq!(filter_lines(LOG, Level::Info, Some("SLOW")).len(), 1);
+        assert_eq!(filter_lines(LOG, Level::Info, None).len(), 5);
+    }
+
+    #[test]
+    fn level_names_parse() {
+        assert_eq!(Level::parse("Warning"), Some(Level::Warn));
+        assert_eq!(Level::parse("nope"), None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

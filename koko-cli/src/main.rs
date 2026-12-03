@@ -182,6 +182,27 @@ enum Cmd {
     CrashReport { instance: String, out: PathBuf },
     /// Show what an instance is made of: Minecraft, loader, Java, memory and hooks.
     Components { instance: String },
+    /// Read an instance's game logs: list files, or show one filtered by level and text.
+    Logs {
+        instance: String,
+        /// List the log files instead of showing one.
+        #[arg(long)]
+        list: bool,
+        /// Which file, as numbered by --list (0 is the newest).
+        #[arg(long, default_value_t = 0)]
+        file: usize,
+        /// Last N lines to read before filtering.
+        #[arg(long, default_value_t = 500)]
+        tail: usize,
+        /// Lowest level to show: info, warn or error.
+        #[arg(long, default_value = "info")]
+        level: String,
+        /// Only lines containing this text, ignoring case.
+        #[arg(long)]
+        grep: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Scan the newest log and crash report for known problems and how to fix them.
     Analyze {
         instance: String,
@@ -787,6 +808,47 @@ async fn run(cli: Cli) -> R<()> {
                     koko_core::lockfile::path(&inst).display(),
                     n
                 );
+            }
+        }
+        Cmd::Logs {
+            instance,
+            list,
+            file,
+            tail,
+            level,
+            grep,
+            json,
+        } => {
+            let inst = find(&layout, &instance)?;
+            let logs = koko_core::logs::list_logs(&inst);
+            if list {
+                if json {
+                    let rows: Vec<_> = logs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| serde_json::json!({"index": i, "name": l.name, "bytes": l.size_bytes, "modified": l.modified}))
+                        .collect();
+                    println!("{}", serde_json::to_string_pretty(&rows)?);
+                } else {
+                    for (i, l) in logs.iter().enumerate() {
+                        println!("{i:<3} {:<28} {} bytes", l.name, l.size_bytes);
+                    }
+                }
+                return Ok(());
+            }
+            let min =
+                koko_core::logs::Level::parse(&level).ok_or("--level is info, warn or error")?;
+            let l = logs
+                .get(file)
+                .ok_or("no such log file. Run koko logs <instance> --list")?;
+            let text = koko_core::logs::read_log_tail(&l.path, 1 << 22, tail)?;
+            let lines = koko_core::logs::filter_lines(&text, min, grep.as_deref());
+            if json {
+                println!("{}", serde_json::to_string_pretty(&lines)?);
+            } else {
+                for line in lines {
+                    println!("{line}");
+                }
             }
         }
         Cmd::Analyze { instance, json } => {
