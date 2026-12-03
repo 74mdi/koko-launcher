@@ -27,6 +27,78 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
+enum InstanceCmd {
+    /// List instances. Filter by group or by text in the name, notes or group.
+    List {
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long)]
+        search: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one instance's settings.
+    Show {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copy an instance with its game folder. Playtime starts again at zero.
+    Duplicate { instance: String, new_name: String },
+    /// Change an instance's name. Its folder id stays the same.
+    Rename { instance: String, new_name: String },
+    /// Delete an instance and everything in it. Needs --yes.
+    Delete {
+        instance: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Change settings. Only the options you pass are changed. An empty value clears a text setting.
+    Set {
+        instance: String,
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long)]
+        notes: Option<String>,
+        /// Path to a PNG or an icon name.
+        #[arg(long)]
+        icon: Option<String>,
+        #[arg(long)]
+        java: Option<String>,
+        #[arg(long)]
+        min_mem: Option<u32>,
+        #[arg(long)]
+        max_mem: Option<u32>,
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        /// Extra JVM arguments as one string.
+        #[arg(long, allow_hyphen_values = true)]
+        jvm_args: Option<String>,
+        #[arg(long)]
+        wrapper: Option<String>,
+        #[arg(long)]
+        pre_launch: Option<String>,
+        #[arg(long)]
+        post_exit: Option<String>,
+        /// KEY=VALUE, repeatable. KEY= removes the variable.
+        #[arg(long = "env")]
+        env: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write a desktop shortcut that starts the instance (Linux). Prints the path.
+    Shortcut {
+        instance: String,
+        /// Write here instead of the applications folder.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
 enum AccountCmd {
     /// List accounts, offline and Microsoft side by side.
     List {
@@ -114,6 +186,11 @@ enum Cmd {
     /// List accounts (same as `account list`).
     #[command(hide = true)]
     Accounts,
+    /// Manage instances: list, show, duplicate, rename, delete, set, shortcut.
+    Instance {
+        #[command(subcommand)]
+        cmd: InstanceCmd,
+    },
     /// Offline profiles and Microsoft accounts: list, add, switch, rename, remove.
     Account {
         #[command(subcommand)]
@@ -622,6 +699,7 @@ async fn run(cli: Cli) -> R<()> {
         }
         Cmd::Accounts => account_cmd(&layout, AccountCmd::List { json: false })?,
         Cmd::Account { cmd } => account_cmd(&layout, cmd)?,
+        Cmd::Instance { cmd } => instance_cmd(&layout, cmd)?,
         Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
         Cmd::LaunchOptions {
             instance,
@@ -1403,6 +1481,219 @@ fn account_cmd(layout: &Layout, cmd: AccountCmd) -> Result<(), Box<dyn std::erro
             } else {
                 println!("removed {} ({})", rec.name, kind_name(rec.kind));
             }
+        }
+    }
+    Ok(())
+}
+
+fn instance_json(i: &Instance) -> serde_json::Value {
+    let c = &i.config;
+    serde_json::json!({
+        "id": i.id,
+        "name": c.name,
+        "edition": if i.is_bedrock() { "bedrock" } else { "java" },
+        "minecraft": c.mc_version,
+        "loader": c.loader.kind.label(),
+        "loader_version": c.loader.version,
+        "group": c.group,
+        "icon": c.icon,
+        "notes": c.notes,
+        "java": c.java_path,
+        "min_mem_mb": c.min_mem_mb,
+        "max_mem_mb": c.max_mem_mb,
+        "width": c.width,
+        "height": c.height,
+        "jvm_args": c.jvm_args,
+        "wrapper": c.wrapper,
+        "pre_launch": c.pre_launch,
+        "post_exit": c.post_exit,
+        "env": c.env,
+        "tools": c.tools,
+        "force_x11": c.force_x11,
+        "created": c.created,
+        "last_played": c.last_played,
+        "play_time_secs": c.play_time_secs,
+    })
+}
+
+/// A zero from the command line means "unset", like the options page.
+fn nz(n: u32) -> Option<u32> {
+    (n != 0).then_some(n)
+}
+
+fn instance_cmd(layout: &Layout, cmd: InstanceCmd) -> Result<(), Box<dyn std::error::Error>> {
+    match cmd {
+        InstanceCmd::List {
+            group,
+            search,
+            json,
+        } => {
+            let q = search.map(|s| s.to_lowercase());
+            let rows: Vec<Instance> = Instance::list(&layout.instances())
+                .into_iter()
+                .flatten()
+                .filter(|i| {
+                    group
+                        .as_ref()
+                        .is_none_or(|g| i.config.group.eq_ignore_ascii_case(g))
+                })
+                .filter(|i| {
+                    q.as_ref().is_none_or(|q| {
+                        [&i.config.name, &i.config.notes, &i.config.group, &i.id]
+                            .iter()
+                            .any(|f| f.to_lowercase().contains(q.as_str()))
+                    })
+                })
+                .collect();
+            if json {
+                let v: Vec<_> = rows.iter().map(instance_json).collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                for i in &rows {
+                    println!(
+                        "{:<24} {:<10} {:<12} {}",
+                        i.id,
+                        if i.is_bedrock() {
+                            "bedrock"
+                        } else {
+                            i.config.mc_version.as_str()
+                        },
+                        i.config.group,
+                        i.config.name
+                    );
+                }
+            }
+        }
+        InstanceCmd::Show { instance, json } => {
+            let i = find(layout, &instance)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&instance_json(&i))?);
+            } else if let serde_json::Value::Object(m) = instance_json(&i) {
+                for (k, v) in m {
+                    println!("{k:<16} {v}");
+                }
+            }
+        }
+        InstanceCmd::Duplicate { instance, new_name } => {
+            let src = find(layout, &instance)?;
+            let copy = src.duplicate(&layout.instances(), &new_name)?;
+            println!(
+                "duplicated {} as {} ({})",
+                src.config.name, copy.config.name, copy.id
+            );
+        }
+        InstanceCmd::Rename { instance, new_name } => {
+            let mut i = find(layout, &instance)?;
+            i.rename(&new_name)?;
+            println!(
+                "renamed to {} (folder id {} unchanged)",
+                i.config.name, i.id
+            );
+        }
+        InstanceCmd::Delete { instance, yes } => {
+            let i = find(layout, &instance)?;
+            if !yes {
+                return Err(format!(
+                    "this deletes {} and its worlds and mods. Run again with --yes",
+                    i.config.name
+                )
+                .into());
+            }
+            let name = i.config.name.clone();
+            i.delete()?;
+            println!("deleted {name}");
+        }
+        InstanceCmd::Set {
+            instance,
+            group,
+            notes,
+            icon,
+            java,
+            min_mem,
+            max_mem,
+            width,
+            height,
+            jvm_args,
+            wrapper,
+            pre_launch,
+            post_exit,
+            env,
+            json,
+        } => {
+            let mut i = find(layout, &instance)?;
+            let c = &mut i.config;
+            if let Some(v) = group {
+                c.group = v;
+            }
+            if let Some(v) = notes {
+                c.notes = v;
+            }
+            if let Some(v) = icon {
+                c.icon = v;
+            }
+            if let Some(v) = java {
+                c.java_path = v;
+            }
+            if let Some(v) = min_mem {
+                c.min_mem_mb = nz(v);
+            }
+            if let Some(v) = max_mem {
+                c.max_mem_mb = nz(v);
+            }
+            if let Some(v) = width {
+                c.width = nz(v);
+            }
+            if let Some(v) = height {
+                c.height = nz(v);
+            }
+            if let Some(v) = jvm_args {
+                c.jvm_args = koko_core::launcher::split_args(&v);
+            }
+            if let Some(v) = wrapper {
+                c.wrapper = v;
+            }
+            if let Some(v) = pre_launch {
+                c.pre_launch = v;
+            }
+            if let Some(v) = post_exit {
+                c.post_exit = v;
+            }
+            for kv in env {
+                let (k, v) = kv.split_once('=').ok_or("--env takes KEY=VALUE")?;
+                if k.is_empty() || k.contains(char::is_whitespace) {
+                    return Err("an environment variable name has no spaces".into());
+                }
+                if v.is_empty() {
+                    c.env.remove(k);
+                } else {
+                    c.env.insert(k.to_string(), v.to_string());
+                }
+            }
+            i.save()?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&instance_json(&i))?);
+            } else {
+                println!("saved {}", i.config.name);
+            }
+        }
+        InstanceCmd::Shortcut { instance, out } => {
+            let i = find(layout, &instance)?;
+            let exe = std::env::current_exe()?;
+            let icon = i.icon_path().map(|p| p.display().to_string());
+            let text =
+                koko_core::shortcut::desktop_entry(&i, &exe.display().to_string(), icon.as_deref());
+            let path = match out {
+                Some(p) => p,
+                None => {
+                    let home = std::env::var_os("HOME")
+                        .ok_or("no HOME to find the applications folder")?;
+                    let dir = PathBuf::from(home).join(".local/share/applications");
+                    std::fs::create_dir_all(&dir)?;
+                    dir.join(format!("koko-{}.desktop", i.id))
+                }
+            };
+            std::fs::write(&path, text)?;
+            println!("{}", path.display());
         }
     }
     Ok(())

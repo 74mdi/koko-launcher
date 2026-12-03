@@ -29,6 +29,7 @@ pub mod prism;
 pub mod servers;
 pub mod service;
 pub mod settings;
+pub mod shortcut;
 pub mod tune;
 pub mod update;
 pub mod uri;

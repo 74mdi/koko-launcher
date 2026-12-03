@@ -264,9 +264,11 @@ mod tests {
 
     #[tokio::test]
     async fn refused_connection_is_an_error() {
+        // Linux and macOS refuse at once. Windows retries a closed port for about two seconds,
+        // so there it may report a timeout instead. Either way it is an error, never a success.
         assert!(matches!(
             ping("127.0.0.1:1", Duration::from_secs(2)).await,
-            Err(PingError::Connect(_))
+            Err(PingError::Connect(_) | PingError::Timeout)
         ));
     }
 }

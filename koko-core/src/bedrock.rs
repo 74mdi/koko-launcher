@@ -586,8 +586,10 @@ mod tests {
         let b = Backend::Bundled(PathBuf::from("/x/mcpelauncher"));
         let c = b.command(Path::new("/g"));
         assert_eq!(
-            c.get_program(),
-            "/x/mcpelauncher/usr/bin/mcpelauncher-client"
+            Path::new(c.get_program()),
+            Path::new("/x/mcpelauncher")
+                .join("usr/bin")
+                .join("mcpelauncher-client")
         );
         let args: Vec<_> = c.get_args().collect();
         assert_eq!(args, ["-dg", "/g"]);

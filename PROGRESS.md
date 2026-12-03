@@ -333,3 +333,10 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - `koko logs <instance> [--list] [--file N] [--tail N] [--level info|warn|error] [--grep TEXT] [--json]`. Errors keep their stack trace lines. The in-app Logs tab already existed (file list, tail, refresh); it has no level or text filter yet.
 - Unit tested: level filter keeps the trace, case-insensitive search, level names. CLI run by hand on a small fake log.
 - Not done: UI filter box and level toggle, a pass over every error string for an action the user can take.
+
+## Phase 2: instances (CLI, part 1)
+- `koko instance list|show|duplicate|rename|delete|set|shortcut`, with --json on list, show and set. `set` covers group, notes, icon, java, min/max memory, window size, JVM args, wrapper, pre/post hooks and env. `delete` needs --yes. `shortcut` writes a .desktop file that runs `koko launch <id>` (Linux; the Exec line is quoted so a hostile instance name cannot add keys).
+- Unit tested: desktop entry quoting and one-key-per-line. CLI run by hand: set/show round trip, search, group filter, duplicate, rename, delete guard, env add and remove.
+- Fix from the new Windows CI job: two test assertions that assumed Unix paths and a refused (not timed-out) connection. Those were test bugs, not product bugs.
+- Already existed before this item: groups, notes, icons, playtime, last played in the UI and config, import from Prism/MultiMC/mrpack/CurseForge, export to mrpack.
+- Not done in this part: drag and drop, import from ATLauncher/official launcher/TLauncher, export to CurseForge zip, search box in the UI, per-instance overrides view in the UI, Windows and macOS shortcuts.
