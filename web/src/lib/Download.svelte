@@ -1,0 +1,108 @@
+<script>
+  import { onMount } from 'svelte';
+  import Icon from '$lib/Icon.svelte';
+  import { API, shape, recommend, formatSize, OS_LABEL } from '$lib/releases.js';
+
+  let { initial = null, compact = false } = $props();
+  let release = $state(initial);
+  let failed = $state(false);
+  let pick = $state(null);
+  let copied = $state('');
+
+  const groups = $derived(
+    release
+      ? ['windows', 'macos', 'linux', 'other']
+          .map((os) => ({ os, items: release.assets.filter((a) => a.os === os).sort(rank) }))
+          .filter((g) => g.items.length)
+      : []
+  );
+
+  const rank = (a, b) =>
+    Number(!!b.main) - Number(!!a.main) ||
+    (a.arch === 'arm64') - (b.arch === 'arm64') ||
+    a.name.localeCompare(b.name);
+
+  function choose() {
+    if (!release) return;
+    const nav = navigator;
+    pick = recommend(release.assets, nav.userAgent, nav.userAgentData?.platform || nav.platform || '');
+  }
+
+  onMount(async () => {
+    choose();
+    try {
+      const r = await fetch(API, { headers: { accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(String(r.status));
+      release = shape(await r.json());
+      choose();
+      failed = false;
+    } catch {
+      // Keep whatever the build captured; say so when there is nothing at all.
+      failed = !release;
+    }
+  });
+
+  async function copy(a) {
+    try {
+      await navigator.clipboard.writeText(a.sha256);
+      copied = a.file;
+      setTimeout(() => (copied = ''), 1600);
+    } catch {}
+  }
+
+  const when = (d) => new Date(d).toISOString().slice(0, 10);
+</script>
+
+{#if release}
+  <div class="hero-dl">
+    {#if pick}
+      <a class="btn big" href={pick.url}>
+        <Icon name="download" />
+        <span>Download for {OS_LABEL[pick.os]}</span>
+        <small>{release.tag} · {formatSize(pick.size)}</small>
+      </a>
+      <p class="dim">{pick.name}{compact ? '' : '. Other systems and formats are in the list below.'}</p>
+    {:else}
+      <a class="btn big" href={release.url}><Icon name="github" /><span>Latest release {release.tag}</span></a>
+    {/if}
+  </div>
+{:else if failed}
+  <p class="warn">Could not reach GitHub just now. The release page always works:</p>
+  <a class="btn" href="https://github.com/74mdi/koko-launcher/releases/latest">latest release on GitHub</a>
+{:else}
+  <p class="dim">Looking up the latest release...</p>
+{/if}
+
+{#if release && !compact}
+  <p class="meta">
+    <strong>{release.tag}</strong> · released {when(release.date)} ·
+    <a href={release.url}>release notes</a>
+    {#if release.sums}· <a href={release.sums}>SHA256SUMS</a>{/if}
+  </p>
+
+  {#each groups as g}
+    <section>
+      <h2>{OS_LABEL[g.os]}</h2>
+      <ul class="files">
+        {#each g.items as a}
+          <li class:rec={pick && pick.file === a.file}>
+            <span class="ico"><Icon name={a.icon} size={20} /></span>
+            <a class="nm" href={a.url}>
+              {a.name}
+              {#if pick && pick.file === a.file}<em>recommended</em>{/if}
+              <small>{a.file}</small>
+            </a>
+            <span class="sz">{formatSize(a.size)}</span>
+            {#if a.sha256}
+              <button class="sum" title="copy the full SHA-256: {a.sha256}" onclick={() => copy(a)}>
+                {copied === a.file ? 'copied' : 'sha256 ' + a.sha256.slice(0, 10)}
+              </button>
+            {:else}
+              <span class="sum none">no hash</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/each}
+{/if}
