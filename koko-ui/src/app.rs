@@ -151,13 +151,14 @@ enum Msg {
     SearchRun,
     SearchDone(Result<Vec<Hit>, String>),
     IconsDone(Vec<(String, Vec<u8>)>),
+    BrowseKind(BrowseKind),
     ShowDetails(Hit),
     DetailsBody(Result<String, String>),
     CloseDetails,
     IconInput(String),
     SetIcon,
     ClearIcon,
-    Install(String),
+    InstallHit(Hit),
     Installed(Result<Vec<String>, String>),
     MaxMem(String),
     ApplyMemSuggestion,
@@ -172,6 +173,32 @@ enum Msg {
     DoctorDone(Vec<koko_core::doctor::Check>),
     CheckAppUpdate,
     AppUpdateDone(Result<koko_core::update::ReleaseInfo, String>),
+}
+
+/// What the browse list searches right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrowseKind {
+    Mods,
+    Modpacks,
+    Shaders,
+}
+
+impl BrowseKind {
+    fn label(self) -> &'static str {
+        match self {
+            BrowseKind::Mods => "mods",
+            BrowseKind::Modpacks => "modpacks",
+            BrowseKind::Shaders => "shaders",
+        }
+    }
+    fn project_type(self) -> &'static str {
+        match self {
+            BrowseKind::Mods => "mod",
+            BrowseKind::Modpacks => "modpack",
+            BrowseKind::Shaders => "shader",
+        }
+    }
+    const ALL: [BrowseKind; 3] = [BrowseKind::Mods, BrowseKind::Modpacks, BrowseKind::Shaders];
 }
 
 /// The open project page in the mods tab: the hit plus its readme body once loaded.
@@ -205,6 +232,7 @@ struct App {
     // mods
     mods: Vec<LocalMod>,
     query: String,
+    browse_kind: BrowseKind,
     hits: Vec<Hit>,
     icons: HashMap<String, iced::widget::image::Handle>,
     detail: Option<ModDetail>,
@@ -300,6 +328,7 @@ impl App {
             login: None,
             mods: Vec::new(),
             query: String::new(),
+            browse_kind: BrowseKind::Mods,
             hits: Vec::new(),
             icons: HashMap::new(),
             detail: None,
@@ -739,7 +768,14 @@ impl App {
                     self.refresh_inst_icons();
                 }
             }
-            Msg::Install(slug) => return self.install(slug),
+            Msg::BrowseKind(k) => {
+                self.browse_kind = k;
+                self.detail = None;
+                if !self.query.is_empty() {
+                    return self.search();
+                }
+            }
+            Msg::InstallHit(hit) => return self.install_hit(hit),
             Msg::CheckUpdates => return self.check_updates(),
             Msg::UpdatesFound(r) => {
                 self.busy = false;
@@ -785,6 +821,10 @@ impl App {
                     Err(e) => self.note = Some(e),
                 }
                 self.sync_selection();
+                if self.browse_kind == BrowseKind::Modpacks {
+                    self.instances = load_instances(&self.layout);
+                    self.refresh_inst_icons();
+                }
             }
             Msg::MaxMem(s) => self.max_mem = s,
             Msg::JvmArgs(s) => self.jvm_args = s,
@@ -873,13 +913,16 @@ impl App {
         let (mc, loader) = (i.config.mc_version.clone(), i.config.loader.kind);
         let q = self.query.clone();
         let s = self.settings.clone();
+        let kind = self.browse_kind;
         self.busy = true;
         Task::perform(
             async move {
                 let dl = service::downloader(&s)?;
-                let l = (loader != LoaderKind::Vanilla).then(|| loader.label().to_lowercase());
+                let pt = kind.project_type();
+                let l = (loader != LoaderKind::Vanilla && kind != BrowseKind::Shaders)
+                    .then(|| loader.label().to_lowercase());
                 Modrinth::new(dl)
-                    .search(&q, "mod", l.as_deref(), Some(&mc), 0, 20)
+                    .search(&q, pt, l.as_deref(), Some(&mc), 0, 20)
                     .await
                     .map(|r| r.hits)
                     .map_err(|e| e.to_string())
@@ -967,30 +1010,109 @@ impl App {
         )
     }
 
-    fn install(&mut self, slug: String) -> Task<Msg> {
-        let Some(i) = self.current().cloned() else {
-            return Task::none();
-        };
-        if i.config.loader.kind == LoaderKind::Vanilla {
-            self.note = Some("this instance has no mod loader".into());
-            return Task::none();
-        }
-        self.busy = true;
+    fn install_hit(&mut self, hit: Hit) -> Task<Msg> {
+        let kind = self.browse_kind;
         let s = self.settings.clone();
-        Task::perform(
-            async move {
-                let dl = service::downloader(&s)?;
-                let loader = i.config.loader.kind.label().to_lowercase();
-                let plan = Modrinth::new(dl.clone())
-                    .plan_install(&slug, &loader, &i.config.mc_version, &BTreeSet::new())
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let jobs = plan.iter().map(|p| p.job(&i.mods_dir())).collect();
-                dl.run(jobs, None).await.map_err(|e| e.to_string())?;
-                Ok(plan.into_iter().map(|p| p.filename).collect())
-            },
-            Msg::Installed,
-        )
+        match kind {
+            BrowseKind::Modpacks => {
+                let root = self.layout.instances();
+                self.busy = true;
+                Task::perform(
+                    async move {
+                        let dl = service::downloader(&s)?;
+                        let api = Modrinth::new(dl.clone());
+                        let vers = api
+                            .versions(&hit.project_id, None, None)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let file = vers
+                            .into_iter()
+                            .find(|v| v.version_type == "release")
+                            .and_then(|v| {
+                                let mut files = v.files.into_iter();
+                                files.find(|f| f.primary).or_else(|| files.next())
+                            })
+                            .ok_or_else(|| "the pack has no files".to_string())?;
+                        let tmp =
+                            std::env::temp_dir().join(format!("koko-pack-{}.mrpack", hit.slug));
+                        dl.run(vec![koko_download::Job::new(&file.url, &tmp)], None)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let inst = koko_core::mrpack::import(&tmp, &root, &dl, None)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let _ = std::fs::remove_file(&tmp);
+                        Ok(vec![format!("{} (new instance)", inst.config.name)])
+                    },
+                    Msg::Installed,
+                )
+            }
+            BrowseKind::Shaders => {
+                let Some(i) = self.current().cloned() else {
+                    return Task::none();
+                };
+                self.busy = true;
+                Task::perform(
+                    async move {
+                        let dl = service::downloader(&s)?;
+                        let api = Modrinth::new(dl.clone());
+                        let vers = api
+                            .versions(&hit.project_id, None, Some(&i.config.mc_version))
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let file = vers
+                            .into_iter()
+                            .next()
+                            .and_then(|v| {
+                                let mut files = v.files.into_iter();
+                                files.find(|f| f.primary).or_else(|| files.next())
+                            })
+                            .ok_or_else(|| {
+                                "no shader pack for this Minecraft version".to_string()
+                            })?;
+                        let dir = i.game_dir().join("shaderpacks");
+                        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                        dl.run(
+                            vec![koko_download::Job::new(&file.url, dir.join(&file.filename))],
+                            None,
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                        Ok(vec![file.filename])
+                    },
+                    Msg::Installed,
+                )
+            }
+            BrowseKind::Mods => {
+                let Some(i) = self.current().cloned() else {
+                    return Task::none();
+                };
+                if i.config.loader.kind == LoaderKind::Vanilla {
+                    self.note = Some("this instance has no mod loader".into());
+                    return Task::none();
+                }
+                self.busy = true;
+                Task::perform(
+                    async move {
+                        let dl = service::downloader(&s)?;
+                        let loader = i.config.loader.kind.label().to_lowercase();
+                        let plan = Modrinth::new(dl.clone())
+                            .plan_install(
+                                &hit.slug,
+                                &loader,
+                                &i.config.mc_version,
+                                &BTreeSet::new(),
+                            )
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let jobs = plan.iter().map(|p| p.job(&i.mods_dir())).collect();
+                        dl.run(jobs, None).await.map_err(|e| e.to_string())?;
+                        Ok(plan.into_iter().map(|p| p.filename).collect())
+                    },
+                    Msg::Installed,
+                )
+            }
+        }
     }
 
     fn launch(&mut self) -> Task<Msg> {
@@ -1553,7 +1675,7 @@ impl App {
                         p,
                         "install",
                         Kind::Primary,
-                        (!self.busy).then(|| Msg::Install(d.hit.slug.clone()))
+                        (!self.busy).then(|| Msg::InstallHit(d.hit.clone()))
                     ),
                 ]
                 .spacing(design::SPACE_2)
@@ -1573,15 +1695,36 @@ impl App {
             .spacing(design::SPACE_2)
             .into();
         }
+        let mut kinds = row![].spacing(design::SPACE_1);
+        for k in BrowseKind::ALL {
+            kinds = kinds.push(btn(
+                p,
+                k.label(),
+                if k == self.browse_kind {
+                    Kind::Selected
+                } else {
+                    Kind::Quiet
+                },
+                Some(Msg::BrowseKind(k)),
+            ));
+        }
         column![
+            kinds,
             row![
-                text_input("search mods", &self.query)
-                    .on_input(Msg::SearchInput)
-                    .on_submit(Msg::SearchRun)
-                    .padding(design::SPACE_2)
-                    .size(design::TEXT_BASE)
-                    .width(Fill)
-                    .style(move |_, s| field_style(p, s)),
+                text_input(
+                    match self.browse_kind {
+                        BrowseKind::Mods => "search mods",
+                        BrowseKind::Modpacks => "search modpacks",
+                        BrowseKind::Shaders => "search shaders",
+                    },
+                    &self.query
+                )
+                .on_input(Msg::SearchInput)
+                .on_submit(Msg::SearchRun)
+                .padding(design::SPACE_2)
+                .size(design::TEXT_BASE)
+                .width(Fill)
+                .style(move |_, s| field_style(p, s)),
                 button(icon(SEARCH, design::SIZE_ICON, p.ink))
                     .on_press(Msg::SearchRun)
                     .padding(design::SPACE_2)
@@ -1647,7 +1790,7 @@ impl App {
                         p,
                         "install",
                         Kind::Primary,
-                        (!self.busy).then(|| Msg::Install(h.slug.clone()))
+                        (!self.busy).then(|| Msg::InstallHit(h.clone()))
                     ),
                 ]
                 .spacing(design::SPACE_2)
