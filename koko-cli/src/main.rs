@@ -110,6 +110,11 @@ enum ModsCmd {
     Undo {
         instance: String,
     },
+    /// Bisect mods to find which jar breaks a launch.
+    Bisect {
+        #[command(subcommand)]
+        cmd: BisectCmd,
+    },
     /// Search CurseForge (needs an API key, see `koko --help`).
     CfSearch {
         query: String,
@@ -123,6 +128,18 @@ enum ModsCmd {
         instance: String,
         mod_id: u64,
     },
+}
+
+#[derive(Subcommand)]
+enum BisectCmd {
+    /// Disable half the mods; launch the game and report good or bad.
+    Start { instance: String },
+    /// The last launch worked: the culprit is among the disabled half.
+    Good { instance: String },
+    /// The last launch still failed: the culprit is among the enabled half.
+    Bad { instance: String },
+    /// Re-enable every mod and forget the bisection.
+    Stop { instance: String },
 }
 
 type R<T> = Result<T, Box<dyn std::error::Error>>;
@@ -400,6 +417,37 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
                 );
             } else if !ups.is_empty() {
                 println!("dry run, nothing changed. Run again with --apply.");
+            }
+        }
+        ModsCmd::Bisect { cmd } => {
+            fn report(out: koko_core::bisect::Outcome) {
+                match out {
+                    koko_core::bisect::Outcome::Launched {
+                        round,
+                        suspects,
+                        enabled,
+                    } => println!(
+                        "round {round}: {suspects} suspects, {enabled} enabled. Launch the game, then run `koko mods bisect good` or `bad`."
+                    ),
+                    koko_core::bisect::Outcome::Found(name) => println!(
+                        "the culprit is {name}. Fix or remove it, then run `koko mods bisect stop`."
+                    ),
+                }
+            }
+            match cmd {
+                BisectCmd::Start { instance } => {
+                    report(koko_core::bisect::Bisect::start(&find(layout, &instance)?)?)
+                }
+                BisectCmd::Good { instance } => {
+                    report(koko_core::bisect::Bisect::good(&find(layout, &instance)?)?)
+                }
+                BisectCmd::Bad { instance } => {
+                    report(koko_core::bisect::Bisect::bad(&find(layout, &instance)?)?)
+                }
+                BisectCmd::Stop { instance } => {
+                    koko_core::bisect::Bisect::stop(&find(layout, &instance)?)?;
+                    println!("bisection stopped, all mods re-enabled");
+                }
             }
         }
         ModsCmd::Undo { instance } => {

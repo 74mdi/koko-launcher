@@ -132,3 +132,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - koko_core::tune::suggest_mem_mb suggests max heap from total RAM (/proc/meminfo) and mod count: 2 GiB base + 24 MB per mod, clamped to [1 GiB, min(half of RAM, 16 GiB)]. The options tab shows the suggestion and an "apply" button.
 - 4 unit tests. Tested in the UI under Xvfb: suggestion line showed "1024 MB (1993 MB RAM, 1 mods)", apply set the field. Real screenshots captured.
 - Status: tested.
+
+## 2026-12-03 ~02:20 UTC - mod bisector (tested)
+- koko_core::bisect: interactive bisection of the mods folder. `koko mods bisect start|good|bad|stop <instance>` disables half the jars per round (rename to .jar.kokooff) and narrows to the culprit; stop re-enables everything including leftovers from a crashed run. State lives in bisect.json in the instance dir.
+- 2 unit tests (finds a planted culprit among 8 jars; stop re-enables). Tested live in the CLI: three rounds on a 7-jar instance, stop restored all jars. 
+- Status: tested. No UI yet.

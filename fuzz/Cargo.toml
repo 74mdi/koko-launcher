@@ -1,0 +1,34 @@
+[package]
+name = "koko-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+koko-core = { path = "../koko-core" }
+toml = "1"
+
+[workspace]
+
+[[bin]]
+name = "parse_status"
+path = "fuzz_targets/parse_status.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "parse_version_output"
+path = "fuzz_targets/parse_version_output.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "instance_cfg"
+path = "fuzz_targets/instance_cfg.rs"
+test = false
+doc = false
