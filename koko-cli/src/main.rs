@@ -42,12 +42,16 @@ enum Cmd {
     /// Create an instance.
     Create {
         name: String,
+        /// Minecraft version. Required unless --from is given.
         #[arg(long)]
-        mc: String,
-        #[arg(long, default_value = "vanilla")]
-        loader: String,
+        mc: Option<String>,
+        #[arg(long)]
+        loader: Option<String>,
         #[arg(long)]
         loader_version: Option<String>,
+        /// Template: copy the setup of this instance (no worlds or mods).
+        #[arg(long)]
+        from: Option<String>,
     },
     /// Sign in with a Microsoft account.
     Login,
@@ -367,24 +371,52 @@ async fn run(cli: Cli) -> R<()> {
             mc,
             loader,
             loader_version,
+            from,
         } => {
-            let kind = loader_kind(&loader)?;
-            let inst = Installer::new(layout.clone(), downloader(&settings)?);
-            let version = match (kind, loader_version) {
-                (LoaderKind::Vanilla, _) => String::new(),
-                (_, Some(v)) => v,
-                (k, None) => inst
-                    .loader_versions(k, &mc)
-                    .await?
-                    .into_iter()
-                    .find(|(_, stable)| *stable)
-                    .map(|(v, _)| v)
-                    .ok_or("no stable loader version for that Minecraft version")?,
+            let mut cfg = if let Some(src_name) = &from {
+                let src = find(&layout, src_name)?;
+                let mut c = src.config.clone();
+                c.name = name.clone();
+                c.created = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                c.last_played = 0;
+                c.play_time_secs = 0;
+                c
+            } else {
+                let mc = mc
+                    .clone()
+                    .ok_or("--mc is required unless --from is given")?;
+                let kind = loader_kind(loader.as_deref().unwrap_or("vanilla"))?;
+                let inst = Installer::new(layout.clone(), downloader(&settings)?);
+                let version = match (kind, loader_version.clone()) {
+                    (LoaderKind::Vanilla, _) => String::new(),
+                    (_, Some(v)) => v,
+                    (k, None) => inst
+                        .loader_versions(k, &mc)
+                        .await?
+                        .into_iter()
+                        .find(|(_, stable)| *stable)
+                        .map(|(v, _)| v)
+                        .ok_or("no stable loader version for that Minecraft version")?,
+                };
+                let mut c = InstanceConfig::new(&name, &mc, Loader { kind, version });
+                c.min_mem_mb = Some(settings.default_min_mem_mb);
+                c.max_mem_mb = Some(settings.default_max_mem_mb);
+                c.jvm_args = launcher::preset_args(&settings.jvm_preset);
+                c
             };
-            let mut cfg = InstanceConfig::new(&name, &mc, Loader { kind, version });
-            cfg.min_mem_mb = Some(settings.default_min_mem_mb);
-            cfg.max_mem_mb = Some(settings.default_max_mem_mb);
-            cfg.jvm_args = launcher::preset_args(&settings.jvm_preset);
+            // Explicit flags override the template.
+            if let Some(mc) = mc {
+                cfg.mc_version = mc;
+            }
+            if let Some(l) = loader {
+                cfg.loader.kind = loader_kind(&l)?;
+            }
+            if let Some(v) = loader_version {
+                cfg.loader.version = v;
+            }
             let i = Instance::create(&layout.instances(), cfg)?;
             println!(
                 "created {} ({} {} {})",
