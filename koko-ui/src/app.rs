@@ -204,6 +204,7 @@ enum Msg {
     BrowseKind(BrowseKind),
     ShowDetails(Hit),
     DetailsBody(Result<String, String>),
+    OpenUrl(String),
     DetailsVersions(Result<Vec<koko_core::modrinth::Version>, String>),
     InstallPackVersion(Hit, String),
     CloseDetails,
@@ -284,6 +285,9 @@ enum NewMode {
 struct ModDetail {
     hit: Hit,
     body: Option<String>,
+    /// Parsed once when the body arrives; rendering reuses it so scrolling
+    /// does not re-parse the whole readme every frame.
+    body_items: Option<Vec<iced::widget::markdown::Item>>,
     /// Pack versions (modpacks only), newest first, for the version picker.
     versions: Option<Vec<koko_core::modrinth::Version>>,
 }
@@ -1277,6 +1281,7 @@ impl App {
             Msg::ShowDetails(hit) => {
                 self.detail = Some(ModDetail {
                     body: None,
+                    body_items: None,
                     hit: hit.clone(),
                     versions: None,
                 });
@@ -1324,9 +1329,17 @@ impl App {
             Msg::DetailsBody(r) => {
                 if let Some(d) = &mut self.detail {
                     match r {
-                        Ok(b) => d.body = Some(b),
+                        Ok(b) => {
+                            d.body_items = Some(iced::widget::markdown::parse(&b).collect());
+                            d.body = Some(b);
+                        }
                         Err(e) => self.note = Some(e),
                     }
+                }
+            }
+            Msg::OpenUrl(u) => {
+                if let Err(e) = koko_platform::open_url(&u) {
+                    self.note = Some(format!("could not open link: {e}"));
                 }
             }
             Msg::CloseDetails => self.detail = None,
@@ -2363,9 +2376,21 @@ impl App {
             main = main.push(self.task_bar(p, t));
         }
         main = main.push(body);
+        // The logs and play tabs size their log panels with height(Fill), which
+        // only works when the page is NOT wrapped in a scrollable (inside one,
+        // Fill has no bound and collapses). Their content is built to fit.
+        let fills_page = self.page == Page::Instances
+            && !self.creating
+            && !self.instances.is_empty()
+            && matches!(self.tab, Tab::Logs | Tab::Play);
+        let inner: Element<Msg> = if fills_page {
+            main.height(Fill).into()
+        } else {
+            scrollable(main).into()
+        };
         let base = container(row![
             self.sidebar(p),
-            container(scrollable(main))
+            container(inner)
                 .padding(design::SPACE_4)
                 .width(Fill)
                 .height(Fill)
@@ -2531,6 +2556,7 @@ impl App {
             content,
         ]
         .spacing(design::SPACE_3)
+        .height(Fill)
         .into()
     }
 
@@ -2771,13 +2797,33 @@ impl App {
             c = c.push(label(p, format!("downloading {d}/{t} files")));
             c = c.push(progress_bar(0.0..=(t.max(1) as f32), d as f32));
         }
-        let lines = self.log.iter().fold(Column::new(), |col, l| {
-            col.push(text(l.as_str()).size(design::TEXT_SM).color(p.ink2))
-        });
+        let tail = koko_core::logs::prettify(
+            &self
+                .log
+                .iter()
+                .rev()
+                .take(400)
+                .rev()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        c = c.height(Fill);
         c.push(
-            container(scrollable(lines).height(360).width(Fill))
-                .padding(design::SPACE_2)
-                .style(move |_| panel(p)),
+            container(
+                scrollable(
+                    text(tail)
+                        .size(design::TEXT_SM)
+                        .color(p.ink2)
+                        .font(iced::Font::MONOSPACE),
+                )
+                .width(Fill)
+                .height(Fill),
+            )
+            .padding(design::SPACE_2)
+            .width(Fill)
+            .height(Fill)
+            .style(move |_| panel(p)),
         )
         .into()
     }
@@ -2857,7 +2903,7 @@ impl App {
         let body = text_editor(&self.log_content)
             .font(iced::Font::MONOSPACE)
             .size(design::TEXT_SM)
-            .height(Length::Fixed(420.0))
+            .height(Fill)
             .on_action(Msg::LogEdit);
         let mut right = column![row![
             label(p, "logs").width(Fill),
@@ -2866,7 +2912,9 @@ impl App {
         ]
         .spacing(design::SPACE_2)
         .align_y(iced::Center),]
-        .spacing(design::SPACE_2);
+        .spacing(design::SPACE_2)
+        .width(Fill)
+        .height(Fill);
         if self.running && !self.log.is_empty() {
             let tail = koko_core::logs::prettify(
                 &self
@@ -2907,11 +2955,14 @@ impl App {
             right = right.push(
                 container(body)
                     .padding(design::SPACE_2)
+                    .width(Fill)
+                    .height(Fill)
                     .style(move |_| panel(p)),
             );
         }
-        row![scrollable(files).width(240), right]
+        row![scrollable(files).width(240).height(Fill), right]
             .spacing(design::SPACE_3)
+            .height(Fill)
             .into()
     }
 
@@ -3192,20 +3243,33 @@ impl App {
                 .spacing(design::SPACE_1)
             });
         }
+        let body_el: Element<'a, Msg> = match &d.body_items {
+            Some(items) => {
+                let style = iced::widget::markdown::Style {
+                    font: FAMILY,
+                    inline_code_highlight: iced::widget::markdown::Highlight {
+                        background: p.surface2.into(),
+                        border: iced::Border::default().rounded(2.0),
+                    },
+                    inline_code_padding: iced::Padding::from([0, 4]),
+                    inline_code_color: p.accent,
+                    inline_code_font: FAMILY,
+                    code_block_font: FAMILY,
+                    link_color: p.accent,
+                };
+                let settings = iced::widget::markdown::Settings::with_text_size(
+                    iced::Pixels(design::TEXT_SM),
+                    style,
+                );
+                iced::widget::markdown::view(items.iter(), settings).map(Msg::OpenUrl)
+            }
+            None => text("loading...")
+                .size(design::TEXT_SM)
+                .color(p.ink3)
+                .into(),
+        };
         detail_col
-            .push(
-                scrollable(
-                    text(
-                        d.body
-                            .as_deref()
-                            .map(crate::readme::plain)
-                            .unwrap_or_else(|| "loading...".to_string()),
-                    )
-                    .size(design::TEXT_SM)
-                    .color(p.ink2),
-                )
-                .height(Fill),
-            )
+            .push(scrollable(body_el).height(Fill))
             .spacing(design::SPACE_2)
             .into()
     }
