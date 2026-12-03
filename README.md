@@ -14,6 +14,8 @@ Built but not tested against the real service: Microsoft sign-in (needs an Azure
 
 Not run on a real machine: rpm, AppImage, Flatpak, NSIS, dmg. Builds are not code-signed. The honest, current list is in [PROGRESS.md](PROGRESS.md).
 
+Minecraft versions known to launch are in [docs/compatibility.md](docs/compatibility.md): vanilla 1.7.10 through 1.21.4 reach texture loading in scripted runs.
+
 ## Use it
 
 ```
