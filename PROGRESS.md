@@ -429,3 +429,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 3 Bedrock 8: log capture and crash analyzer
 - `spawn_logged` for CLI and GUI launches; shared viewer and analyzer; new Bedrock rules. Unit tested (stand-in client on unix). Rules not verified against real Bedrock crash logs.
+
+## Phase 3 Bedrock 9: client update channel and pin
+- `select_release` unit tested; `koko bedrock-update --check` with channel/pin ran against the real GitHub feed. Downgrade-by-pin install not run.

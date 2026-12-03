@@ -33,3 +33,6 @@ Unit tested: build listing, slug, launch arguments, env, wrapper order, missing-
 
 ## Logs and crash analysis
 The client's output goes to `<instance>/minecraft/logs/latest.log` (the old one is kept as `<time>.log`), so `koko logs`, `koko logs-share`, the GUI log viewer and `koko analyze <instance>` work for Bedrock exactly as for Java. The analyzer has Bedrock rules for native crashes (SIGSEGV, SIGILL), a missing `libminecraftpe.so`, FMOD audio errors and EGL context errors. Unit tested with synthetic text, and capture was tested with a stand-in program. The rule strings are from what mcpelauncher is known to print and were NOT checked against logs from a real crashed game.
+
+## Client updates, channel and pin
+`koko bedrock-update [--check] [--channel stable|beta] [--pin VERSION|none]`. The channel and pin are saved in settings (`mcpe_channel`, `mcpe_pin`) and also steer the automatic update (`auto_update_mcpelauncher`). `stable` follows full releases, `beta` includes pre-releases; a pin stays on one exact version and also allows going back to it. The update keeps the old copy if the new one fails to unpack or run. Checked against the real upstream release feed (version lookups and pin errors); the actual swap was tested earlier, and a downgrade install was not run.

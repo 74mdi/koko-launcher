@@ -637,8 +637,8 @@ pub struct UpstreamRelease {
     pub size: u64,
 }
 
-const MCPE_API_LATEST: &str =
-    "https://api.github.com/repos/minecraft-linux/appimage-builder/releases/latest";
+const MCPE_API_LIST: &str =
+    "https://api.github.com/repos/minecraft-linux/appimage-builder/releases?per_page=30";
 
 /// Parse `1.1.1.802` or `v1.1.1-802` into comparable numbers.
 pub fn mcpe_version_parts(s: &str) -> Option<Vec<u64>> {
@@ -657,19 +657,82 @@ pub fn installed_version(data_dir: &Path) -> String {
         .unwrap_or_else(|| MCPE_VERSION.to_string())
 }
 
-/// Ask upstream whether a newer official build exists. `None` means up to
-/// date. `KOKO_MCPE_API` points the check at another release feed (tests).
+/// Pick the release to follow from a feed. The feed is a JSON array (newest first) or one
+/// release object. `pin` (a version like 1.1.1.802) wins over the channel; `beta` allows
+/// pre-releases, `stable` skips them. Drafts are never used.
+pub fn select_release<'a>(
+    feed: &'a serde_json::Value,
+    channel: &str,
+    pin: &str,
+) -> Option<&'a serde_json::Value> {
+    let one;
+    let list: &[serde_json::Value] = match feed.as_array() {
+        Some(a) => a,
+        None => {
+            one = [feed.clone()];
+            // A single object has no channel to filter on.
+            return if pin.is_empty() || tag_version(&one[0]) == normalize_version(pin) {
+                Some(feed)
+            } else {
+                None
+            };
+        }
+    };
+    let want = normalize_version(pin);
+    list.iter()
+        .filter(|r| r["draft"].as_bool() != Some(true))
+        .find(|r| {
+            if !pin.is_empty() {
+                tag_version(r) == want
+            } else {
+                channel == "beta" || r["prerelease"].as_bool() != Some(true)
+            }
+        })
+}
+
+fn normalize_version(s: &str) -> String {
+    s.trim().trim_start_matches('v').replace('-', ".")
+}
+
+fn tag_version(r: &serde_json::Value) -> String {
+    normalize_version(r["tag_name"].as_str().unwrap_or_default())
+}
+
+/// Ask upstream whether a different official build should be installed, following the
+/// channel and pin in Settings (`mcpe_channel`, `mcpe_pin`). `None` means nothing to do. With
+/// a pin, any other version counts (that includes going back); without one only newer builds
+/// do. `KOKO_MCPE_API` points the check at another release feed (tests).
 pub async fn check_update(
     dl: &Downloader,
     data_dir: &Path,
 ) -> Result<Option<UpstreamRelease>, BedrockError> {
-    let api = std::env::var("KOKO_MCPE_API").unwrap_or_else(|_| MCPE_API_LATEST.to_string());
+    let s = crate::settings::Settings::load(
+        &crate::layout::Layout::new(data_dir.to_path_buf()).settings_file(),
+    )
+    .unwrap_or_default();
+    check_update_with(dl, data_dir, &s.mcpe_channel, &s.mcpe_pin).await
+}
+
+pub async fn check_update_with(
+    dl: &Downloader,
+    data_dir: &Path,
+    channel: &str,
+    pin: &str,
+) -> Result<Option<UpstreamRelease>, BedrockError> {
+    let api = std::env::var("KOKO_MCPE_API").unwrap_or_else(|_| MCPE_API_LIST.to_string());
     let body = dl
         .get_text(&api)
         .await
         .map_err(|e| BedrockError::Unpack(format!("update check failed: {e}")))?;
-    let v: serde_json::Value =
+    let feed: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| BedrockError::Unpack(e.to_string()))?;
+    let Some(v) = select_release(&feed, channel, pin) else {
+        return Err(BedrockError::Unpack(if pin.is_empty() {
+            format!("no {channel} release found upstream")
+        } else {
+            format!("upstream has no release {pin}")
+        }));
+    };
     let tag = v["tag_name"].as_str().unwrap_or_default().to_string();
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x86_64",
@@ -687,14 +750,13 @@ pub async fn check_update(
         .ok_or_else(|| BedrockError::Unpack("asset has no download url".into()))?
         .to_string();
     let size = asset["size"].as_u64().unwrap_or(0);
-    let newer = match (
-        mcpe_version_parts(&version),
-        mcpe_version_parts(&installed_version(data_dir)),
-    ) {
-        (Some(n), Some(c)) => n > c,
+    let installed = installed_version(data_dir);
+    let change = match (mcpe_version_parts(&version), mcpe_version_parts(&installed)) {
+        (Some(n), Some(c)) if pin.is_empty() => n > c,
+        (Some(n), Some(c)) => n != c,
         _ => false,
     };
-    Ok(newer.then_some(UpstreamRelease {
+    Ok(change.then_some(UpstreamRelease {
         tag,
         version,
         asset_name: want,
@@ -850,6 +912,29 @@ mod tests {
         assert!(text.starts_with("[koko] /bin/echo -dg"));
         assert!(text.contains("-dd"), "echo printed its own arguments");
         assert!(!crate::logs::list_logs(&inst).is_empty());
+    }
+
+    #[test]
+    fn channel_and_pin_pick_the_release() {
+        let feed: serde_json::Value = serde_json::from_str(
+            r#"[{"tag_name":"v1.2.0-900","prerelease":true},{"tag_name":"v1.1.1-802","prerelease":false},{"tag_name":"v1.1.0-700","prerelease":false},{"tag_name":"v9","draft":true}]"#,
+        )
+        .unwrap();
+        let tag = |c: &str, p: &str| {
+            select_release(&feed, c, p).map(|r| r["tag_name"].as_str().unwrap().to_string())
+        };
+        assert_eq!(tag("stable", "").as_deref(), Some("v1.1.1-802"));
+        assert_eq!(tag("beta", "").as_deref(), Some("v1.2.0-900"));
+        assert_eq!(
+            tag("stable", "1.1.0.700").as_deref(),
+            Some("v1.1.0-700"),
+            "pin wins and can go back"
+        );
+        assert_eq!(tag("beta", "1.2.0.900").as_deref(), Some("v1.2.0-900"));
+        assert_eq!(tag("stable", "7.7.7.7"), None);
+        let one: serde_json::Value = serde_json::from_str(r#"{"tag_name":"v1.1.1-802"}"#).unwrap();
+        assert!(select_release(&one, "stable", "").is_some());
+        assert!(select_release(&one, "stable", "2.0").is_none());
     }
 
     #[test]

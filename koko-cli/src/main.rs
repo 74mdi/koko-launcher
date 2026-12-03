@@ -330,6 +330,12 @@ enum Cmd {
         /// Only look, do not install.
         #[arg(long)]
         check: bool,
+        /// Follow stable (full releases) or beta (pre-releases too). Saved in settings.
+        #[arg(long)]
+        channel: Option<String>,
+        /// Stay on this exact version (for example 1.1.1.802), or `none` to follow the channel. Saved in settings.
+        #[arg(long)]
+        pin: Option<String>,
     },
     /// Add an offline profile (same as `account add-offline`).
     #[command(hide = true)]
@@ -985,7 +991,33 @@ async fn run(cli: Cli) -> R<()> {
             koko_core::bedrock::remove_build(&layout.root, &build)?;
             println!("removed {build}");
         }
-        Cmd::BedrockUpdate { check } => {
+        Cmd::BedrockUpdate {
+            check,
+            channel,
+            pin,
+        } => {
+            let mut settings = settings.clone();
+            if channel.is_some() || pin.is_some() {
+                if let Some(c) = channel {
+                    if c != "stable" && c != "beta" {
+                        return Err("--channel takes stable or beta".into());
+                    }
+                    settings.mcpe_channel = c;
+                }
+                if let Some(p) = pin {
+                    settings.mcpe_pin = if p == "none" { String::new() } else { p };
+                }
+                settings.save(&layout.settings_file())?;
+            }
+            println!(
+                "channel: {}, pin: {}",
+                settings.mcpe_channel,
+                if settings.mcpe_pin.is_empty() {
+                    "none"
+                } else {
+                    &settings.mcpe_pin
+                }
+            );
             let dl = downloader(&settings)?;
             println!(
                 "installed: mcpelauncher v{}",
@@ -995,7 +1027,7 @@ async fn run(cli: Cli) -> R<()> {
                 None => println!("up to date"),
                 Some(rel) if check => {
                     println!(
-                        "newer build available: {} ({} MB)",
+                        "build to install: {} ({} MB)",
                         rel.tag,
                         rel.size / 1_000_000
                     )
