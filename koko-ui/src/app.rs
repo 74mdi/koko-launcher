@@ -27,14 +27,37 @@ const FAMILY: Font = Font::with_name("Paper Mono");
 const LOG_LIMIT: usize = 3000;
 
 pub fn run() -> iced::Result {
-    iced::application(App::boot, App::update, App::view)
+    // Deck mode (settings or KOKO_DECK=1) goes fullscreen with a larger UI.
+    let deck = std::env::var_os("KOKO_DECK").is_some() || {
+        let layout = Layout::new(koko_platform::data_dir());
+        Settings::load(&layout.settings_file())
+            .map(|s| s.deck_mode)
+            .unwrap_or(false)
+    };
+    let app = iced::application(App::boot, App::update, App::view)
         .title("Koko Launcher")
         .theme(App::theme)
         .font(FONT_REGULAR)
         .font(FONT_MEDIUM)
         .default_font(FAMILY)
-        .window_size(Size::new(1100.0, 720.0))
+        .scale_factor(|a: &App| {
+            let pct = if a.settings.deck_mode {
+                a.settings.ui_scale_percent.max(140)
+            } else {
+                a.settings.ui_scale_percent.clamp(50, 300)
+            };
+            pct as f32 / 100.0
+        });
+    if deck {
+        app.window(iced::window::Settings {
+            size: Size::new(1100.0, 720.0),
+            maximized: true,
+            ..Default::default()
+        })
         .run()
+    } else {
+        app.window_size(Size::new(1100.0, 720.0)).run()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +110,7 @@ const LOADERS: [LoaderChoice; 5] = [
 
 #[derive(Debug, Clone)]
 enum Msg {
+    GoFullscreen,
     Go(Page),
     Pick(usize),
     Tab(Tab),
@@ -203,7 +227,10 @@ fn load_instances(layout: &Layout) -> Vec<Instance> {
 impl App {
     fn boot() -> (App, Task<Msg>) {
         let layout = Layout::new(koko_platform::data_dir());
-        let settings = Settings::load(&layout.settings_file()).unwrap_or_default();
+        let mut settings = Settings::load(&layout.settings_file()).unwrap_or_default();
+        if std::env::var_os("KOKO_DECK").is_some() {
+            settings.deck_mode = true;
+        }
         let theme = if settings.theme == "light" {
             DTheme::Light
         } else {
@@ -215,10 +242,18 @@ impl App {
         let instances = load_instances(&layout);
         let selected = if instances.is_empty() { None } else { Some(0) };
         let (l, s) = (layout.clone(), settings.clone());
-        let task = Task::perform(
+        let mut tasks = vec![Task::perform(
             async move { service::release_versions(&l, &s).await },
             Msg::Versions,
-        );
+        )];
+        if settings.deck_mode {
+            // The window does not exist yet at boot; ask again shortly after.
+            tasks.push(Task::perform(
+                async { tokio::time::sleep(std::time::Duration::from_millis(400)).await },
+                |_| Msg::GoFullscreen,
+            ));
+        }
+        let task = Task::batch(tasks);
         let mut app = App {
             client_id: settings.ms_client_id.clone(),
             cf_key: settings.curseforge_api_key.clone(),
@@ -381,6 +416,12 @@ impl App {
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
+            Msg::GoFullscreen => {
+                return iced::window::latest().then(|id| match id {
+                    Some(id) => iced::window::set_mode(id, iced::window::Mode::Fullscreen),
+                    None => Task::none(),
+                });
+            }
             Msg::Go(p) => self.page = p,
             Msg::Pick(i) => {
                 self.selected = Some(i);

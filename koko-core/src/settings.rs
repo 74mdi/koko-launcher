@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     /// `dark`, `light` or `system`.
     pub theme: String,
@@ -28,6 +29,8 @@ pub struct Settings {
     pub curseforge_api_key: String,
     pub reduce_motion: bool,
     pub high_contrast: bool,
+    /// Fullscreen, large-type mode for TVs and handhelds like the Steam Deck.
+    pub deck_mode: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +53,7 @@ impl Default for Settings {
             curseforge_api_key: String::new(),
             reduce_motion: false,
             high_contrast: false,
+            deck_mode: false,
         }
     }
 }
