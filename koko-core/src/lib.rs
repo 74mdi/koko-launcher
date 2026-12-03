@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod auth;
 pub mod bedrock;
+pub mod bedrock_content;
 pub mod bisect;
 pub mod clean;
 pub mod crashes;
