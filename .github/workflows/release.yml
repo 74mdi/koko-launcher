@@ -27,18 +27,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked -p koko-client -p koko-cli
+      - name: Bundle mcpelauncher
+        run: scripts/bundle-mcpelauncher.sh "$PWD/mcpe" x86_64
       - name: Stage binaries
         run: |
           mkdir -p dist
           cp target/release/koko-launcher target/release/koko dist/
-          tar -C dist -czf "dist/koko-launcher-${{ needs.version.outputs.v }}-linux-x86_64.tar.gz" koko-launcher koko
-          rm dist/koko-launcher dist/koko
+          cp -a mcpe dist/mcpelauncher
+          cp THIRD-PARTY-NOTICES.md LICENSE NOTICE.md dist/
+          tar -C dist -czf "dist/koko-launcher-${{ needs.version.outputs.v }}-linux-x86_64.tar.gz" koko-launcher koko mcpelauncher THIRD-PARTY-NOTICES.md LICENSE NOTICE.md
+          rm -rf dist/koko-launcher dist/koko dist/mcpelauncher dist/THIRD-PARTY-NOTICES.md dist/LICENSE dist/NOTICE.md
       - name: deb
         run: |
           sudo apt-get update && sudo apt-get install -y fakeroot rpm
-          packaging/linux/deb.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/koko-launcher_${{ needs.version.outputs.v }}_amd64.deb"
+          MCPE_DIR="$PWD/mcpe" packaging/linux/deb.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/koko-launcher_${{ needs.version.outputs.v }}_amd64.deb"
       - name: rpm
         run: |
+          export MCPE_DIR="$PWD/mcpe"
           v="${{ needs.version.outputs.v }}"
           rpmbuild -bb --define "_topdir $PWD/rpmtop" --define "kokogui $PWD/target/release/koko-launcher" --define "kokocli $PWD/target/release/koko" --define "kokover ${v//-/.}" --define "kokodir $PWD/packaging/linux" packaging/linux/rpm/koko-launcher.spec
           cp rpmtop/RPMS/x86_64/*.rpm dist/
@@ -46,7 +51,7 @@ jobs:
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          PATH="$PWD:$PATH" packaging/linux/appimage.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/Koko_Launcher-${{ needs.version.outputs.v }}-x86_64.AppImage"
+          MCPE_DIR="$PWD/mcpe" PATH="$PWD:$PATH" packaging/linux/appimage.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" "dist/Koko_Launcher-${{ needs.version.outputs.v }}-x86_64.AppImage"
       - name: Flatpak
         run: |
           sudo apt-get install -y flatpak flatpak-builder
