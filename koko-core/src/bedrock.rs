@@ -359,7 +359,50 @@ pub fn launch_command(
     }
     let mut cmd = backend.command_with(&build.dir, data.as_deref());
     apply_settings(&mut cmd, inst);
-    Ok((with_wrapper(cmd, &inst.config.wrapper), build))
+    let cmd = with_wrapper(cmd, &inst.config.wrapper);
+    // gamemode / mangohud / prime, same helpers as Java.
+    let helpers = crate::wrappers::compose(
+        &inst.config.tools,
+        false,
+        cfg!(target_os = "linux"),
+        crate::wrappers::on_path,
+    );
+    let cmd = if helpers.prefix.is_empty() {
+        cmd
+    } else {
+        let mut parts = helpers.prefix.clone();
+        let first = parts.remove(0);
+        let mut w = Command::new(first);
+        w.args(parts).arg(cmd.get_program()).args(cmd.get_args());
+        for (k, v) in cmd.get_envs() {
+            match v {
+                Some(v) => w.env(k, v),
+                None => w.env_remove(k),
+            };
+        }
+        for (k, v) in &helpers.env {
+            w.env(k, v);
+        }
+        if let Some(d) = cmd.get_current_dir() {
+            w.current_dir(d);
+        }
+        w
+    };
+    Ok((cmd, build))
+}
+
+/// Write the chosen game options into the game's options.txt. Call right before starting the
+/// client (not for a dry run). A failure is reported but should not stop the launch.
+pub fn write_game_options(inst: &crate::instance::Instance) -> Result<(), crate::CoreError> {
+    if inst.config.bedrock_game_options.is_empty() {
+        return Ok(());
+    }
+    let m = crate::bedrock_worlds::mojang_for(inst)
+        .ok_or_else(|| crate::CoreError::NotFound("the mcpelauncher data folder".into()))?;
+    crate::bedrock_options::write_options(
+        &m.join("minecraftpe/options.txt"),
+        &inst.config.bedrock_game_options,
+    )
 }
 
 /// Start the client with stdout and stderr going to `<game dir>/logs/latest.log`, so
@@ -405,6 +448,40 @@ pub fn apply_settings(cmd: &mut Command, inst: &crate::instance::Instance) {
     }
     if c.bedrock_gles {
         cmd.arg("-fes");
+    }
+    if c.bedrock_texture_patch {
+        cmd.arg("-tp");
+    }
+    if c.bedrock_free_only {
+        cmd.arg("-f");
+    }
+    if !c.bedrock_v8_flags.trim().is_empty() {
+        cmd.arg("-v8f").arg(c.bedrock_v8_flags.trim());
+    }
+    if !c.bedrock_mods.is_empty() {
+        cmd.arg("-m").arg(c.bedrock_mods.join(","));
+    }
+    cmd.args(crate::launcher::split_args(&c.bedrock_extra_args));
+    if c.bedrock_software_gl {
+        cmd.env("LIBGL_ALWAYS_SOFTWARE", "1");
+    }
+    if !c.bedrock_mesa_gl.is_empty() {
+        cmd.env("MESA_GL_VERSION_OVERRIDE", &c.bedrock_mesa_gl);
+        if let Some(glsl) = crate::bedrock_options::mesa_glsl_version(&c.bedrock_mesa_gl) {
+            cmd.env("MESA_GLSL_VERSION_OVERRIDE", glsl);
+        }
+    }
+    match c.bedrock_driver_vsync.as_str() {
+        "on" => {
+            cmd.env("vblank_mode", "1").env("__GL_SYNC_TO_VBLANK", "1");
+        }
+        "off" => {
+            cmd.env("vblank_mode", "0").env("__GL_SYNC_TO_VBLANK", "0");
+        }
+        _ => {}
+    }
+    if c.force_x11 {
+        cmd.env_remove("WAYLAND_DISPLAY");
     }
     match c.bedrock_gpu.as_str() {
         "offload" => {
@@ -1052,6 +1129,43 @@ mod tests {
             .collect();
         assert!(envs.contains(&("FOO", "bar")));
         assert!(envs.contains(&("__NV_PRIME_RENDER_OFFLOAD", "1")));
+        let mut inst4 = inst.clone();
+        let c4 = &mut inst4.config;
+        c4.bedrock_texture_patch = true;
+        c4.bedrock_free_only = true;
+        c4.bedrock_v8_flags = "--max-old-space-size=512".into();
+        c4.bedrock_mods = vec!["/m1".into(), "/m2".into()];
+        c4.bedrock_extra_args = "-gs".into();
+        c4.bedrock_software_gl = true;
+        c4.bedrock_mesa_gl = "4.6".into();
+        c4.bedrock_driver_vsync = "off".into();
+        c4.force_x11 = true;
+        let (cmd, _) = launch_command(&be, d, &inst4).unwrap();
+        let a: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        for want in [
+            "-tp",
+            "-f",
+            "-v8f",
+            "--max-old-space-size=512",
+            "-m",
+            "/m1,/m2",
+            "-gs",
+        ] {
+            assert!(a.iter().any(|x| x == want), "missing {want}");
+        }
+        let envs: Vec<_> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?, v?.to_str()?)))
+            .collect();
+        assert!(envs.contains(&("LIBGL_ALWAYS_SOFTWARE", "1")));
+        assert!(envs.contains(&("MESA_GL_VERSION_OVERRIDE", "4.6")));
+        assert!(envs.contains(&("vblank_mode", "0")));
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "WAYLAND_DISPLAY" && v.is_none()));
         remove_build(d, "release-a").unwrap();
         assert_eq!(list_games(d).len(), 1);
     }

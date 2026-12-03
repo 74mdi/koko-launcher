@@ -39,3 +39,27 @@ The client's output goes to `<instance>/minecraft/logs/latest.log` (the old one 
 
 ## arm64
 Upstream publishes an arm64 client and Koko picks it on aarch64 Linux. CI has an ignored test (`real_client_installs_and_runs_on_this_cpu`) that downloads the official client for the runner's CPU and runs `--version`; it runs on `ubuntu-latest` (x86_64, passed locally too) and `ubuntu-24.04-arm`. It proves the client starts and reports its version, NOT that a game runs: there is no APK, no GPU and no display on CI. First real arm64 CI run (ubuntu-24.04-arm): the downloaded arm64 client binary loaded and reached dynamic linking but stopped at `libEGL.so.1` missing on the bare runner, so the test was too lenient and passed by accident. It now demands the real version line and CI installs libegl1 first; see the next arm64 CI result before trusting arm64.
+
+## Per-instance options
+
+Every option is in the GUI (instance, options tab) and the CLI (`koko instance set`, `koko bedrock-options`, both with `--json`). Preview the exact command with `koko launch INSTANCE --print-command --json`.
+
+Client flags and environment (real, from `mcpelauncher-client --help`):
+
+| Option | Effect |
+| --- | --- |
+| `--width`, `--height` | `-ww`, `-wh` window size |
+| `--bedrock-no-audio true` | `-df` disable FMOD |
+| `--bedrock-gles true` | `-fes` force GLES |
+| `--bedrock-texture-patch true` | `-tp` |
+| `--bedrock-free-only true` | `-f` |
+| `--bedrock-v8-flags=...` | `-v8f` (use the `=` form when the value starts with `-`) |
+| `--bedrock-mods a,b` | `-m` extra mod folders |
+| `--bedrock-extra-args` | appended as given |
+| `--bedrock-gpu offload\|nvidia` | PRIME / Mesa offload variables |
+| `--bedrock-software-gl true` | `LIBGL_ALWAYS_SOFTWARE=1` |
+| `--bedrock-mesa-gl 4.6` | `MESA_GL_VERSION_OVERRIDE` and matching GLSL version |
+| `--bedrock-driver-vsync on\|off` | `vblank_mode`, `__GL_SYNC_TO_VBLANK` |
+| `--env K=V`, `--wrapper`, gamemode/mangohud/prime tools, force X11 | as for Java |
+
+Game options (`koko bedrock-options INSTANCE --set KEY=VALUE`, `--known` lists keys): fullscreen, vsync, FPS cap, render distance, FOV, gamma, UI scale offset, MSAA, volumes and more. The client has no flag for fullscreen, UI scale or FPS cap, so Koko writes these keys into the game's `options.txt` just before start. Keys come from the Minecraft wiki. The game may clamp or rewrite them. Not verified against a running game.

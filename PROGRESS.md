@@ -456,3 +456,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Java 5: optimized profile
 - `koko optimize`, `koko optimize-list`; see docs/optimize.md. Tested: unit tests, real Modrinth installs on Fabric 1.20.4. Not tested: in-game, GUI button not done.
+
+## Bedrock options (user request)
+- Full per-instance options in GUI and CLI; see docs/bedrock.md. Tested: unit tests, `launch --print-command --json` against a placeholder game folder (args and env match). Not tested: a real game start, whether the game honours the options.txt keys.

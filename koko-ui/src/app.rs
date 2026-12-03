@@ -194,6 +194,8 @@ enum Msg {
     MaxMem(String),
     ApplyMemSuggestion,
     JvmArgs(String),
+    /// One Bedrock option field: (key, value). Flags use "1" or "".
+    Bd(String, String),
     JavasFound(Vec<koko_core::java::JavaInstall>),
     JavaPick(JavaChoice),
     SaveOptions,
@@ -309,6 +311,7 @@ struct App {
     // options
     max_mem: String,
     jvm_args: String,
+    bd: std::collections::BTreeMap<String, String>,
     javas: Vec<koko_core::java::JavaInstall>,
     java_choice: Option<JavaChoice>,
     total_ram_mb: Option<u64>,
@@ -423,6 +426,7 @@ impl App {
             app_update: None,
             busy: false,
             jvm_args: String::new(),
+            bd: Default::default(),
             note: None,
             palette_open: false,
             palette_query: String::new(),
@@ -547,6 +551,7 @@ impl App {
                 self.mods = mods;
                 self.max_mem = mem.to_string();
                 self.jvm_args = args;
+                self.load_bedrock_fields();
                 self.java_choice = self.current_java_choice();
             }
             None => self.mods.clear(),
@@ -1082,6 +1087,9 @@ impl App {
             }
             Msg::MaxMem(s) => self.max_mem = s,
             Msg::JvmArgs(s) => self.jvm_args = s,
+            Msg::Bd(k, v) => {
+                self.bd.insert(k, v);
+            }
             Msg::ApplyMemSuggestion => {
                 let n = self.mods.len();
                 self.max_mem = koko_core::tune::suggest_mem_mb(self.total_ram_mb, n).to_string();
@@ -1098,6 +1106,12 @@ impl App {
                             i.config.max_mem_mb = Some(mb.clamp(256, 65536));
                         }
                         i.config.jvm_args = launcher::split_args(&self.jvm_args);
+                        if i.is_bedrock() {
+                            if let Err(e) = apply_bedrock_fields(&self.bd, &mut i.config) {
+                                self.note = Some(e);
+                                return Task::none();
+                            }
+                        }
                         if let Some(c) = &self.java_choice {
                             i.config.java_path = c.path.clone();
                         }
@@ -1709,6 +1723,78 @@ fn field<'a>(
         .padding(design::SPACE_2)
         .size(design::TEXT_BASE)
         .style(move |_, s| field_style(p, s))
+}
+
+fn apply_bedrock_fields(
+    d: &std::collections::BTreeMap<String, String>,
+    c: &mut koko_core::instance::InstanceConfig,
+) -> Result<(), String> {
+    let g = |k: &str| d.get(k).map(|s| s.trim().to_string()).unwrap_or_default();
+    let num = |k: &str| -> Result<Option<u32>, String> {
+        let v = g(k);
+        if v.is_empty() {
+            return Ok(None);
+        }
+        v.parse::<u32>()
+            .ok()
+            .filter(|n| (100..=16384).contains(n))
+            .map(Some)
+            .ok_or(format!("window {k} takes a number from 100 to 16384"))
+    };
+    let w = num("w")?;
+    let h = num("h")?;
+    let gpu = g("gpu");
+    if !["", "offload", "nvidia"].contains(&gpu.as_str()) {
+        return Err("gpu takes offload, nvidia, or empty".into());
+    }
+    let vs = g("vsync");
+    if !["", "on", "off"].contains(&vs.as_str()) {
+        return Err("driver vsync takes on, off, or empty".into());
+    }
+    let mut env = std::collections::BTreeMap::new();
+    for kv in launcher::split_args(&g("env")) {
+        match kv.split_once('=') {
+            Some((k, v)) if !k.is_empty() => {
+                env.insert(k.to_string(), v.to_string());
+            }
+            _ => return Err(format!("environment entry {kv} must look like KEY=VALUE")),
+        }
+    }
+    let mut opts = std::collections::BTreeMap::new();
+    for k in koko_core::bedrock_options::KNOWN {
+        let v = g(&format!("opt:{}", k.key));
+        if !v.is_empty() {
+            let n = koko_core::bedrock_options::normalise(k.key, &v).map_err(|e| e.to_string())?;
+            opts.insert(k.key.to_string(), n);
+        }
+    }
+    c.width = w;
+    c.height = h;
+    c.bedrock_gpu = gpu;
+    c.bedrock_driver_vsync = vs;
+    c.bedrock_no_audio = g("nosound") == "1";
+    c.bedrock_gles = g("gles") == "1";
+    c.bedrock_texture_patch = g("tp") == "1";
+    c.bedrock_free_only = g("free") == "1";
+    c.bedrock_software_gl = g("sw") == "1";
+    c.force_x11 = g("x11") == "1";
+    c.bedrock_v8_flags = g("v8");
+    c.bedrock_mods = g("mods")
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    c.bedrock_extra_args = g("extra");
+    c.bedrock_mesa_gl = g("mesa");
+    c.wrapper = g("wrapper");
+    c.tools = ["gamemode", "mangohud", "prime"]
+        .iter()
+        .filter(|t| g(&format!("tool:{t}")) == "1")
+        .map(|t| t.to_string())
+        .collect();
+    c.env = env;
+    c.bedrock_game_options = opts;
+    Ok(())
 }
 
 const PALETTE_INPUT: &str = "palette-input";
@@ -2614,7 +2700,138 @@ impl App {
         .into()
     }
 
+    fn load_bedrock_fields(&mut self) {
+        self.bd.clear();
+        let Some(c) = self
+            .current()
+            .filter(|i| i.is_bedrock())
+            .map(|i| i.config.clone())
+        else {
+            return;
+        };
+        let flag = |b: bool| if b { "1" } else { "" }.to_string();
+        let d = &mut self.bd;
+        d.insert(
+            "w".into(),
+            c.width.map(|v| v.to_string()).unwrap_or_default(),
+        );
+        d.insert(
+            "h".into(),
+            c.height.map(|v| v.to_string()).unwrap_or_default(),
+        );
+        d.insert("gpu".into(), c.bedrock_gpu.clone());
+        d.insert("nosound".into(), flag(c.bedrock_no_audio));
+        d.insert("gles".into(), flag(c.bedrock_gles));
+        d.insert("tp".into(), flag(c.bedrock_texture_patch));
+        d.insert("free".into(), flag(c.bedrock_free_only));
+        d.insert("sw".into(), flag(c.bedrock_software_gl));
+        d.insert("x11".into(), flag(c.force_x11));
+        d.insert("v8".into(), c.bedrock_v8_flags.clone());
+        d.insert("mods".into(), c.bedrock_mods.join(", "));
+        d.insert("extra".into(), c.bedrock_extra_args.clone());
+        d.insert("mesa".into(), c.bedrock_mesa_gl.clone());
+        d.insert("vsync".into(), c.bedrock_driver_vsync.clone());
+        d.insert("wrapper".into(), c.wrapper.clone());
+        for t in ["gamemode", "mangohud", "prime"] {
+            d.insert(format!("tool:{t}"), flag(c.tools.iter().any(|x| x == t)));
+        }
+        let env: Vec<String> = c.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        d.insert("env".into(), env.join(" "));
+        for (k, v) in &c.bedrock_game_options {
+            d.insert(format!("opt:{k}"), v.clone());
+        }
+    }
+
+    fn bd_get(&self, k: &str) -> &str {
+        self.bd.get(k).map(|s| s.as_str()).unwrap_or("")
+    }
+
+    fn bd_field(
+        &self,
+        p: &'static Palette,
+        name: &str,
+        ph: &'static str,
+        key: &str,
+    ) -> Element<'_, Msg> {
+        let k = key.to_string();
+        column![
+            label(p, name.to_string()),
+            text_input(ph, self.bd_get(key))
+                .on_input(move |s| Msg::Bd(k.clone(), s))
+                .padding(design::SPACE_2)
+                .size(design::TEXT_BASE)
+                .style(move |_, s| field_style(p, s)),
+        ]
+        .spacing(2)
+        .into()
+    }
+
+    fn bd_flag(&self, name: &str, key: &str) -> Element<'_, Msg> {
+        let k = key.to_string();
+        toggler(self.bd_get(key) == "1")
+            .label(name.to_string())
+            .on_toggle(move |b| Msg::Bd(k.clone(), if b { "1" } else { "" }.into()))
+            .text_size(design::TEXT_BASE)
+            .into()
+    }
+
+    fn bedrock_options_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut c = column![
+            label(p, "client options (real mcpelauncher-client flags and environment)"),
+            row![
+                self.bd_field(p, "window width", "default", "w"),
+                self.bd_field(p, "window height", "default", "h"),
+            ]
+            .spacing(design::SPACE_2),
+            self.bd_field(p, "gpu: empty, offload or nvidia", "", "gpu"),
+            self.bd_flag("disable FMOD audio (-df)", "nosound"),
+            self.bd_flag("force OpenGL ES (-fes)", "gles"),
+            self.bd_flag("texture patch (-tp)", "tp"),
+            self.bd_flag("free-only features (-f)", "free"),
+            self.bd_flag("software rendering (LIBGL_ALWAYS_SOFTWARE)", "sw"),
+            self.bd_flag("force X11 under Wayland", "x11"),
+            self.bd_flag("gamemode", "tool:gamemode"),
+            self.bd_flag("mangohud", "tool:mangohud"),
+            self.bd_flag("prime offload tool", "tool:prime"),
+            self.bd_field(p, "V8 flags (-v8f)", "", "v8"),
+            self.bd_field(p, "mod folders (-m), comma separated", "/path/a, /path/b", "mods"),
+            self.bd_field(p, "extra client arguments", "", "extra"),
+            self.bd_field(p, "Mesa GL version override", "4.6", "mesa"),
+            self.bd_field(p, "driver vsync: empty, on or off", "", "vsync"),
+            self.bd_field(p, "environment, KEY=VALUE separated by spaces", "A=1 B=2", "env"),
+            self.bd_field(p, "wrapper command", "", "wrapper"),
+            label(p, "game options (written to the game's options.txt before start)"),
+            text("The client has no flag for fullscreen, UI scale or FPS cap. These keys come from the Minecraft wiki. They are a request: the game may clamp or rewrite them, and they are not verified against a running game. Blank means leave unchanged.")
+                .size(design::TEXT_SM)
+                .color(p.ink3),
+        ]
+        .spacing(design::SPACE_2);
+        for k in koko_core::bedrock_options::KNOWN {
+            let key = format!("opt:{}", k.key);
+            c = c.push(match k.kind {
+                koko_core::bedrock_options::Kind::Bool => {
+                    let kk = key.clone();
+                    toggler(matches!(self.bd_get(&key), "1" | "on" | "true"))
+                        .label(k.label.to_string())
+                        .on_toggle(move |b| Msg::Bd(kk.clone(), if b { "1" } else { "0" }.into()))
+                        .text_size(design::TEXT_BASE)
+                        .into()
+                }
+                _ => self.bd_field(p, k.label, "", &key),
+            });
+        }
+        c = c.push(btn(p, "save", Kind::Primary, Some(Msg::SaveOptions)));
+        scrollable(
+            c.max_width(480)
+                .padding(iced::Padding::from([0.0, design::SPACE_3])),
+        )
+        .into()
+    }
+
     fn options_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        if self.current().is_some_and(|i| i.is_bedrock()) {
+            return self.bedrock_options_view(p);
+        }
         column![
             label(p, "java"),
             pick_list(self.java_choices(), self.java_choice.clone(), Msg::JavaPick),

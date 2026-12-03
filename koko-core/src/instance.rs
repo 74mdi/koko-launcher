@@ -134,6 +134,33 @@ pub struct InstanceConfig {
     /// Bedrock only: force an OpenGL ES surface instead of the desktop-GL patch.
     #[serde(default)]
     pub bedrock_gles: bool,
+    /// Bedrock only: rewrite textures for 1.16.210 to 1.17.4x (`-tp`).
+    #[serde(default)]
+    pub bedrock_texture_patch: bool,
+    /// Bedrock only: flags for the game's V8 engine (`-v8f`).
+    #[serde(default)]
+    pub bedrock_v8_flags: String,
+    /// Bedrock only: extra mod folders the client loads (`-m`, joined with commas).
+    #[serde(default)]
+    pub bedrock_mods: Vec<String>,
+    /// Bedrock only: only allow free (trial) versions (`-f`).
+    #[serde(default)]
+    pub bedrock_free_only: bool,
+    /// Bedrock only: anything else for the client's command line, split like a shell would.
+    #[serde(default)]
+    pub bedrock_extra_args: String,
+    /// Bedrock only: Mesa software rendering (`LIBGL_ALWAYS_SOFTWARE=1`), for machines without a GPU.
+    #[serde(default)]
+    pub bedrock_software_gl: bool,
+    /// Bedrock only: Mesa GL version override such as `4.6` (`MESA_GL_VERSION_OVERRIDE`).
+    #[serde(default)]
+    pub bedrock_mesa_gl: String,
+    /// Bedrock only: driver v-sync override, "" (leave), "on" or "off" (`vblank_mode`, `__GL_SYNC_TO_VBLANK`).
+    #[serde(default)]
+    pub bedrock_driver_vsync: String,
+    /// Bedrock only: keys written into the game's options.txt before each start.
+    #[serde(default)]
+    pub bedrock_game_options: std::collections::BTreeMap<String, String>,
     /// Seconds since the Unix epoch.
     #[serde(default)]
     pub created: u64,
@@ -172,6 +199,15 @@ impl InstanceConfig {
             bedrock_gpu: String::new(),
             bedrock_no_audio: false,
             bedrock_gles: false,
+            bedrock_texture_patch: false,
+            bedrock_v8_flags: String::new(),
+            bedrock_mods: Vec::new(),
+            bedrock_free_only: false,
+            bedrock_extra_args: String::new(),
+            bedrock_software_gl: false,
+            bedrock_mesa_gl: String::new(),
+            bedrock_driver_vsync: String::new(),
+            bedrock_game_options: Default::default(),
             created: now(),
             last_played: 0,
             play_time_secs: 0,

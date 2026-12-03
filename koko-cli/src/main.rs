@@ -251,6 +251,30 @@ enum InstanceCmd {
         /// Bedrock: on forces an OpenGL ES surface.
         #[arg(long)]
         bedrock_gles: Option<String>,
+        /// Bedrock: on rewrites textures for 1.16.210 to 1.17.4x (-tp).
+        #[arg(long)]
+        bedrock_texture_patch: Option<String>,
+        /// Bedrock: on only allows free versions (-f).
+        #[arg(long)]
+        bedrock_free_only: Option<String>,
+        /// Bedrock: flags for the game's V8 engine (-v8f). Empty clears.
+        #[arg(long)]
+        bedrock_v8_flags: Option<String>,
+        /// Bedrock: extra mod folders, comma separated (-m). Empty clears.
+        #[arg(long)]
+        bedrock_mods: Option<String>,
+        /// Bedrock: extra client arguments, split like a shell would. Empty clears.
+        #[arg(long)]
+        bedrock_extra_args: Option<String>,
+        /// Bedrock: on uses Mesa software rendering (LIBGL_ALWAYS_SOFTWARE).
+        #[arg(long)]
+        bedrock_software_gl: Option<String>,
+        /// Bedrock: Mesa GL version override such as 4.6. Empty clears.
+        #[arg(long)]
+        bedrock_mesa_gl: Option<String>,
+        /// Bedrock: driver v-sync override: on, off or empty to leave it.
+        #[arg(long)]
+        bedrock_driver_vsync: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -404,6 +428,21 @@ enum Cmd {
         remove: Vec<String>,
         #[arg(long)]
         reset: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Bedrock game options (options.txt keys written before each start): list, set, unset.
+    BedrockOptions {
+        instance: Option<String>,
+        /// KEY=VALUE, repeatable. on/off work for yes/no options.
+        #[arg(long = "set")]
+        set: Vec<String>,
+        /// Remove a key so the game's own value is left alone. Repeatable.
+        #[arg(long)]
+        unset: Vec<String>,
+        /// List every option Koko knows, with its range.
+        #[arg(long)]
+        known: bool,
         #[arg(long)]
         json: bool,
     },
@@ -1262,6 +1301,52 @@ async fn run(cli: Cli) -> R<()> {
                             }
                         }
                     }
+                }
+            }
+        }
+        Cmd::BedrockOptions {
+            instance,
+            set,
+            unset,
+            known,
+            json,
+        } => {
+            use koko_core::bedrock_options as bo;
+            if known {
+                if json {
+                    let v: Vec<_> = bo::KNOWN.iter().map(|k| serde_json::json!({"key": k.key, "label": k.label, "kind": format!("{:?}", k.kind), "note": k.note})).collect();
+                    println!("{}", serde_json::to_string_pretty(&v)?);
+                } else {
+                    for k in bo::KNOWN {
+                        println!("{:<22} {:<28} {:?} {}", k.key, k.label, k.kind, k.note);
+                    }
+                }
+                return Ok(());
+            }
+            let name = instance.ok_or("give an instance name, or --known")?;
+            let mut inst = find(&layout, &name)?;
+            if !inst.is_bedrock() {
+                return Err("this is a Java instance".into());
+            }
+            for kv in &set {
+                let (k, v) = kv.split_once('=').ok_or("--set takes KEY=VALUE")?;
+                let v = bo::normalise(k, v)?;
+                inst.config.bedrock_game_options.insert(k.to_string(), v);
+            }
+            for k in &unset {
+                inst.config.bedrock_game_options.remove(k);
+            }
+            if !set.is_empty() || !unset.is_empty() {
+                inst.save()?;
+            }
+            let m = &inst.config.bedrock_game_options;
+            if json {
+                println!("{}", serde_json::to_string_pretty(m)?);
+            } else if m.is_empty() {
+                println!("no game options set; the game keeps its own values");
+            } else {
+                for (k, v) in m {
+                    println!("{k}:{v}");
                 }
             }
         }
@@ -2194,12 +2279,45 @@ async fn launch(
             }
         };
         let (cmd, build) = koko_core::bedrock::launch_command(&b, &layout.root, &inst)?;
+        if print_command {
+            let args: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let env: std::collections::BTreeMap<String, String> = cmd
+                .get_envs()
+                .filter_map(|(k, v)| {
+                    Some((
+                        k.to_string_lossy().into_owned(),
+                        v?.to_string_lossy().into_owned(),
+                    ))
+                })
+                .collect();
+            let line = format!("{} {}", cmd.get_program().to_string_lossy(), args.join(" "));
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({"command": line, "program": cmd.get_program().to_string_lossy(), "args": args, "env": env, "game_build": build.id, "game_options": inst.config.bedrock_game_options})
+                    )?
+                );
+            } else {
+                println!("{line}");
+                for (k, v) in &env {
+                    println!("env {k}={v}");
+                }
+            }
+            return Ok(());
+        }
         println!(
             "starting {} with game build {} ({})",
             b.label(),
             build.id,
             build.label
         );
+        if let Err(e) = koko_core::bedrock::write_game_options(&inst) {
+            eprintln!("note: could not write the game options: {e}");
+        }
         let started = koko_core::instance::now();
         let mut child = koko_core::bedrock::spawn_logged(cmd, &inst)?;
         println!("log: {}", inst.game_dir().join("logs/latest.log").display());
@@ -2474,6 +2592,15 @@ fn instance_json(i: &Instance) -> serde_json::Value {
         "bedrock_gpu": c.bedrock_gpu,
         "bedrock_no_audio": c.bedrock_no_audio,
         "bedrock_gles": c.bedrock_gles,
+        "bedrock_texture_patch": c.bedrock_texture_patch,
+        "bedrock_free_only": c.bedrock_free_only,
+        "bedrock_v8_flags": c.bedrock_v8_flags,
+        "bedrock_mods": c.bedrock_mods,
+        "bedrock_extra_args": c.bedrock_extra_args,
+        "bedrock_software_gl": c.bedrock_software_gl,
+        "bedrock_mesa_gl": c.bedrock_mesa_gl,
+        "bedrock_driver_vsync": c.bedrock_driver_vsync,
+        "bedrock_game_options": c.bedrock_game_options,
         "created": c.created,
         "last_played": c.last_played,
         "play_time_secs": c.play_time_secs,
@@ -2730,6 +2857,14 @@ fn instance_cmd(layout: &Layout, cmd: InstanceCmd) -> Result<(), Box<dyn std::er
             bedrock_gpu,
             bedrock_no_audio,
             bedrock_gles,
+            bedrock_texture_patch,
+            bedrock_free_only,
+            bedrock_v8_flags,
+            bedrock_mods,
+            bedrock_extra_args,
+            bedrock_software_gl,
+            bedrock_mesa_gl,
+            bedrock_driver_vsync,
             json,
         } => {
             let mut i = find(layout, &instance)?;
@@ -2750,6 +2885,41 @@ fn instance_cmd(layout: &Layout, cmd: InstanceCmd) -> Result<(), Box<dyn std::er
             }
             if let Some(v) = bedrock_gles {
                 c.bedrock_gles = onoff(&v)?;
+            }
+            if let Some(v) = bedrock_texture_patch {
+                c.bedrock_texture_patch = onoff(&v)?;
+            }
+            if let Some(v) = bedrock_free_only {
+                c.bedrock_free_only = onoff(&v)?;
+            }
+            if let Some(v) = bedrock_software_gl {
+                c.bedrock_software_gl = onoff(&v)?;
+            }
+            if let Some(v) = bedrock_v8_flags {
+                c.bedrock_v8_flags = v;
+            }
+            if let Some(v) = bedrock_mods {
+                c.bedrock_mods = v
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            if let Some(v) = bedrock_extra_args {
+                c.bedrock_extra_args = v;
+            }
+            if let Some(v) = bedrock_mesa_gl {
+                if !v.is_empty() && koko_core::bedrock_options::mesa_glsl_version(&v).is_none() {
+                    return Err("--bedrock-mesa-gl takes a version like 4.6, or empty".into());
+                }
+                c.bedrock_mesa_gl = v;
+            }
+            if let Some(v) = bedrock_driver_vsync {
+                if !["", "on", "off"].contains(&v.as_str()) {
+                    return Err("--bedrock-driver-vsync takes on, off or empty".into());
+                }
+                c.bedrock_driver_vsync = v;
             }
             if let Some(v) = group {
                 c.group = v;
