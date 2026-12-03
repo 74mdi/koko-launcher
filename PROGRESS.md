@@ -350,3 +350,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Process fix: the flaky test was a real bug
 - Root cause: `spawn` stopped the game when its handle (`GameProcess`) was dropped, because a closed stop channel was treated as a stop request. A caller that dropped the handle got SIGTERM at once; the test dropped it and lost output at random.
 - Fix: only an actual stop message stops the game. Regression test `dropping_the_handle_does_not_kill_the_process` fails without the fix (checked) and passes with it. The old flaky test has passed in every run since.
+
+## CI status checkpoint (3:35 UTC)
+- Run 47139270323: Linux x64/arm64, macOS arm64, fuzz, audit, deny, site, design are green. Windows x64 failed on two koko-launch command tests that hard-coded the `:` classpath separator (Windows uses `;`). Test-only; fixed locally (committed, NOT pushed yet, to let windows-11-arm and macos-15-intel finish).
+- Next: accounts and skins. Microsoft skin and cape manager (profile read, skin upload with a hand-built multipart body, cape select or hide, PNG size check) with mock-server tests and `koko skin ...` with --json. No Ely.by, authlib-injector or skin servers. Real upload needs a signed-in Microsoft account, so it stays unverified against the live service.

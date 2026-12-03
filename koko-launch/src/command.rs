@@ -240,6 +240,8 @@ pub fn build(spec: &LaunchSpec, host: &Env) -> Result<LaunchCommand, LaunchError
 
 #[cfg(test)]
 mod tests {
+    /// The classpath separator of the machine the tests run on.
+    const CP_SEP: char = if cfg!(windows) { ';' } else { ':' };
     use super::*;
     use koko_meta::rules::Os;
 
@@ -299,7 +301,7 @@ mod tests {
             .iter()
             .position(|a| a == "net.minecraft.client.main.Main")
             .unwrap();
-        assert_eq!(c.args[i - 1], "/l/a.jar:/v/client.jar");
+        assert_eq!(c.args[i - 1], format!("/l/a.jar{CP_SEP}/v/client.jar"));
         assert_eq!(c.args[i - 2], "-cp");
         assert_eq!(&c.args[i + 1..i + 3], ["--username", "Steve"]);
         assert!(!c.args.iter().any(|a| a.contains("${")));
@@ -333,7 +335,7 @@ mod tests {
         let c = build(&s, &host()).unwrap();
         let j = c.args.join(" ");
         assert!(j.contains("-Djava.library.path=/n"));
-        assert!(j.contains("-cp /l/a.jar:/v/client.jar"));
+        assert!(j.contains(&format!("-cp /l/a.jar{CP_SEP}/v/client.jar")));
         assert!(j.contains("--session token:tok:u-1"));
         assert!(j.contains("--server mc.example.org --port 25565"));
         assert!(j.contains("--width 854 --height 480"));
