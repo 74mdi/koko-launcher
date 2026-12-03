@@ -20,27 +20,37 @@ fn secs(t: std::io::Result<SystemTime>) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Plain-text `.log` files under `logs/`, newest first. Compressed
-/// (`.log.gz`) history files are skipped.
+/// Plain-text `.log` files under `logs/` plus crash reports under
+/// `crash-reports/`, newest first. Compressed (`.log.gz`) history files are
+/// skipped. Crash reports are named `crash-reports/<file>` so a crash is
+/// findable from the logs view even when latest.log only has early boot lines.
 pub fn list_logs(inst: &Instance) -> Vec<LogFile> {
-    let dir = inst.game_dir().join("logs");
-    let mut out: Vec<LogFile> = fs::read_dir(dir)
+    let mut out: Vec<LogFile> = read_text_files(&inst.game_dir().join("logs"), "log", "");
+    out.extend(read_text_files(
+        &inst.game_dir().join("crash-reports"),
+        "txt",
+        "crash-reports/",
+    ));
+    out.sort_by_key(|x| std::cmp::Reverse(x.modified));
+    out
+}
+
+fn read_text_files(dir: &Path, ext: &str, name_prefix: &str) -> Vec<LogFile> {
+    fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
+        .filter(|e| e.path().extension().is_some_and(|x| x == ext))
         .filter_map(|e| {
             let m = e.metadata().ok()?;
             Some(LogFile {
-                name: e.file_name().to_string_lossy().into_owned(),
+                name: format!("{name_prefix}{}", e.file_name().to_string_lossy()),
                 path: e.path(),
                 size_bytes: m.len(),
                 modified: secs(m.modified()),
             })
         })
-        .collect();
-    out.sort_by_key(|x| std::cmp::Reverse(x.modified));
-    out
+        .collect()
 }
 
 /// Last `max_bytes` of a log file decoded as lossy UTF-8, capped at
