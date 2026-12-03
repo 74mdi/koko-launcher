@@ -196,3 +196,12 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Instance icons in the sidebar: uses instance.cfg icon or an icon.png dropped into the instance folder (Prism convention); options tab has a path field + set/clear buttons that copy the image in. TESTED live (generated png shown on the instance card).
 - Fix: mods list reloads after a modpack install swaps the instances list (was showing the previous instance's mods).
 - CurseForge icons/details work through the same rendering path once the user supplies a CurseForge API key; live CF testing still blocked on that key (user-only).
+
+## 2026-12-03 - Bedrock Edition via mcpelauncher (user request)
+
+- New instance edition: Bedrock, via the external mcpelauncher project (GPLv3). Koko never bundles, builds or downloads mcpelauncher code, and never downloads the game: mcpelauncher itself handles Google Play sign-in (game purchase required), the APK download and Xbox Live. That keeps the no-cracked-accounts boundary intact.
+- koko-core/src/bedrock.rs: backend detection (mcpelauncher-ui-qt on PATH, else flatpak io.mrarm.mcpelauncher), command builder, CPU feature check (ssse3/sse4_1/sse4_2/popcnt from /proc/cpuinfo), REQUIREMENTS + INSTALL_HINT text. Unit tested.
+- Doctor: "bedrock" check - ok with the backend found, warn with the flatpak install hint when missing, fail when the CPU lacks the features. TESTED live (warn shown correctly on a machine without mcpelauncher).
+- UI: java/bedrock toggle in the new-instance form (bedrock hides version+loader, shows the requirements text); sidebar cards and the header say "Bedrock Edition"; play view shows backend status + requirements; play spawns mcpelauncher or shows the install hint; other tabs show "applies to Java Edition". TESTED live: created "bedrock ui" in the window, pressed play, got the honest not-found note. Launching mcpelauncher itself is untested (not installed in the sandbox).
+- CLI: koko create NAME --bedrock. TESTED live.
+- NOT done yet: per-instance Bedrock data dirs (mcpelauncher-client -dg), version pinning for Bedrock, auto-installing mcpelauncher.

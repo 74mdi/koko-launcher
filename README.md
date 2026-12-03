@@ -16,6 +16,10 @@ Not run on a real machine: rpm, AppImage, Flatpak, NSIS, dmg. Builds are not cod
 
 Minecraft versions known to launch are in [docs/compatibility.md](docs/compatibility.md): vanilla 1.7.10 through 1.21.4 reach texture loading in scripted runs.
 
+## Bedrock Edition (Linux)
+
+Bedrock instances run through the external [mcpelauncher](https://github.com/minecraft-linux/mcpelauncher-manifest) project (GPLv3, not bundled with Koko). Create one with `koko create my-bedrock --bedrock` or the "bedrock" toggle in the new-instance form, then press play: Koko opens the mcpelauncher window, where Google Play sign-in, the game download and Xbox Live happen. You must own Minecraft: Bedrock on Google Play; Koko never downloads the game and never will. `koko doctor` checks for a mcpelauncher install and the CPU features it needs.
+
 ## Use it
 
 ```

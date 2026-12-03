@@ -118,6 +118,7 @@ enum Msg {
     Versions(Result<Vec<String>, String>),
     NewToggle,
     NewName(String),
+    NewEdition(bool),
     NewVersion(String),
     NewLoader(LoaderChoice),
     NewCreate,
@@ -218,6 +219,7 @@ struct App {
     versions: Vec<String>,
     // new-instance form
     creating: bool,
+    new_bedrock: bool,
     new_name: String,
     new_version: Option<String>,
     new_loader: LoaderChoice,
@@ -317,6 +319,7 @@ impl App {
             selected,
             versions: Vec::new(),
             creating: false,
+            new_bedrock: false,
             new_name: String::new(),
             new_version: None,
             new_loader: LoaderChoice(LoaderKind::Fabric),
@@ -565,9 +568,30 @@ impl App {
                 self.page = Page::Instances;
             }
             Msg::NewName(s) => self.new_name = s,
+            Msg::NewEdition(b) => self.new_bedrock = b,
             Msg::NewVersion(v) => self.new_version = Some(v),
             Msg::NewLoader(l) => self.new_loader = l,
             Msg::NewCreate => {
+                if self.new_bedrock {
+                    let name = self.new_name.trim().to_string();
+                    if name.is_empty() {
+                        self.note = Some("give it a name".into());
+                        return Task::none();
+                    }
+                    let root = self.layout.instances();
+                    return Task::perform(
+                        async move {
+                            let mut cfg = koko_core::instance::InstanceConfig::new(
+                                &name,
+                                "",
+                                koko_core::instance::Loader::default(),
+                            );
+                            cfg.edition = koko_core::instance::Edition::Bedrock;
+                            Instance::create(&root, cfg).map_err(|e| e.to_string())
+                        },
+                        |r| Msg::Created(r.map(Box::new)),
+                    );
+                }
                 let (Some(mc), false) = (self.new_version.clone(), self.new_name.trim().is_empty())
                 else {
                     self.note = Some("give it a name and a version".into());
@@ -593,6 +617,7 @@ impl App {
                         self.refresh_inst_icons();
                         self.selected = self.instances.len().checked_sub(1);
                         self.creating = false;
+                        self.new_bedrock = false;
                         self.new_name.clear();
                         self.note = None;
                         self.sync_selection();
@@ -1119,6 +1144,31 @@ impl App {
         let Some(inst) = self.current().cloned() else {
             return Task::none();
         };
+        if inst.is_bedrock() {
+            return match koko_core::bedrock::detect() {
+                Some(b) => {
+                    let label = b.label();
+                    match b.command().spawn() {
+                        Ok(_child) => {
+                            self.log.push(format!("launched {label}"));
+                            self.log.push(
+                                "Bedrock downloads and Xbox Live sign-in happen inside mcpelauncher."
+                                    .to_string(),
+                            );
+                        }
+                        Err(e) => self.note = Some(format!("could not start mcpelauncher: {e}")),
+                    }
+                    Task::none()
+                }
+                None => {
+                    self.note = Some(format!(
+                        "mcpelauncher not found: {}",
+                        koko_core::bedrock::INSTALL_HINT
+                    ));
+                    Task::none()
+                }
+            };
+        }
         if self.running {
             return Task::none();
         }
@@ -1293,11 +1343,15 @@ impl App {
                         icon_el,
                         column![
                             text(inst.config.name.as_str()).size(design::TEXT_BASE),
-                            text(format!(
-                                "{} {}",
-                                inst.config.mc_version,
-                                inst.config.loader.kind.label()
-                            ))
+                            text(if inst.is_bedrock() {
+                                "Bedrock Edition".to_string()
+                            } else {
+                                format!(
+                                    "{} {}",
+                                    inst.config.mc_version,
+                                    inst.config.loader.kind.label()
+                                )
+                            })
                             .size(design::TEXT_XS)
                             .color(p.ink3),
                         ]
@@ -1376,24 +1430,34 @@ impl App {
             self.tab_btn(p, "options", Tab::Options),
         ]
         .spacing(design::SPACE_1);
-        let content: Element<Msg> = match self.tab {
-            Tab::Play => self.play_view(p, inst),
-            Tab::Mods => self.mods_view(p, inst),
-            Tab::Worlds => self.worlds_view(p),
-            Tab::Logs => self.logs_view(p),
-            Tab::Servers => self.servers_view(p),
-            Tab::Options => self.options_view(p),
+        let bedrock_only = inst.is_bedrock() && self.tab != Tab::Play;
+        let content: Element<Msg> = match (self.tab, bedrock_only) {
+            (Tab::Play, _) => self.play_view(p, inst),
+            (_, true) => label(
+                p,
+                "Bedrock instances run through mcpelauncher; this tab applies to Java Edition.",
+            )
+            .into(),
+            (Tab::Mods, _) => self.mods_view(p, inst),
+            (Tab::Worlds, _) => self.worlds_view(p),
+            (Tab::Logs, _) => self.logs_view(p),
+            (Tab::Servers, _) => self.servers_view(p),
+            (Tab::Options, _) => self.options_view(p),
         };
         column![
             heading(p, inst.config.name.as_str()),
             label(
                 p,
-                format!(
-                    "Minecraft {} / {} {}",
-                    inst.config.mc_version,
-                    inst.config.loader.kind.label(),
-                    inst.config.loader.version
-                )
+                if inst.is_bedrock() {
+                    "Minecraft Bedrock Edition / via mcpelauncher".to_string()
+                } else {
+                    format!(
+                        "Minecraft {} / {} {}",
+                        inst.config.mc_version,
+                        inst.config.loader.kind.label(),
+                        inst.config.loader.version
+                    )
+                }
             ),
             tabs,
             content,
@@ -1417,26 +1481,57 @@ impl App {
         } else {
             Some(Msg::NewCreate)
         };
-        column![
+        let mut c = column![
             heading(p, "new instance"),
+            row![
+                btn(
+                    p,
+                    "java edition",
+                    if self.new_bedrock {
+                        Kind::Quiet
+                    } else {
+                        Kind::Selected
+                    },
+                    Some(Msg::NewEdition(false))
+                ),
+                btn(
+                    p,
+                    "bedrock",
+                    if self.new_bedrock {
+                        Kind::Selected
+                    } else {
+                        Kind::Quiet
+                    },
+                    Some(Msg::NewEdition(true))
+                ),
+            ]
+            .spacing(design::SPACE_1),
             label(p, "name"),
             field(p, "My instance", &self.new_name, Msg::NewName),
-            label(p, "minecraft version"),
-            pick_list(
+        ]
+        .spacing(design::SPACE_2);
+        if self.new_bedrock {
+            c = c.push(
+                text(koko_core::bedrock::REQUIREMENTS)
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+            );
+        } else {
+            c = c.push(label(p, "minecraft version"));
+            c = c.push(pick_list(
                 self.versions.clone(),
                 self.new_version.clone(),
-                Msg::NewVersion
-            ),
-            label(p, "loader"),
-            pick_list(LOADERS, Some(self.new_loader), Msg::NewLoader),
-            btn(
-                p,
-                if self.busy { "creating..." } else { "create" },
-                Kind::Primary,
-                create
-            ),
-        ]
-        .spacing(design::SPACE_2)
+                Msg::NewVersion,
+            ));
+            c = c.push(label(p, "loader"));
+            c = c.push(pick_list(LOADERS, Some(self.new_loader), Msg::NewLoader));
+        }
+        c.push(btn(
+            p,
+            if self.busy { "creating..." } else { "create" },
+            Kind::Primary,
+            create,
+        ))
         .max_width(420)
         .into()
     }
@@ -1454,6 +1549,24 @@ impl App {
         ]
         .spacing(design::SPACE_2)]
         .spacing(design::SPACE_3);
+        if inst.is_bedrock() {
+            let backend = koko_core::bedrock::detect();
+            c = c.push(label(
+                p,
+                match &backend {
+                    Some(b) => format!("mcpelauncher found: {}", b.label()),
+                    None => format!(
+                        "mcpelauncher not found. Install it first: {}",
+                        koko_core::bedrock::INSTALL_HINT
+                    ),
+                },
+            ));
+            c = c.push(
+                text(koko_core::bedrock::REQUIREMENTS)
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+            );
+        }
         if inst.config.play_time_secs > 0 {
             c = c.push(label(
                 p,

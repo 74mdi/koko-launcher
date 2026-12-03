@@ -40,10 +40,21 @@ pub struct Loader {
     pub version: String,
 }
 
+/// Which Minecraft edition an instance runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Edition {
+    #[default]
+    Java,
+    /// Runs through the external mcpelauncher project; see crate::bedrock.
+    Bedrock,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstanceConfig {
     pub name: String,
     pub mc_version: String,
+    #[serde(default)]
+    pub edition: Edition,
     #[serde(default)]
     pub loader: Loader,
     #[serde(default)]
@@ -88,6 +99,7 @@ impl InstanceConfig {
         InstanceConfig {
             name: name.to_string(),
             mc_version: mc_version.to_string(),
+            edition: Edition::Java,
             loader,
             group: String::new(),
             icon: String::new(),
@@ -151,6 +163,9 @@ impl Instance {
     }
     pub fn meta_dir(&self) -> PathBuf {
         self.dir.join(".koko")
+    }
+    pub fn is_bedrock(&self) -> bool {
+        self.config.edition == Edition::Bedrock
     }
     pub fn mods_dir(&self) -> PathBuf {
         self.game_dir().join("mods")

@@ -52,6 +52,9 @@ enum Cmd {
         /// Template: copy the setup of this instance (no worlds or mods).
         #[arg(long)]
         from: Option<String>,
+        /// Bedrock Edition via the external mcpelauncher project.
+        #[arg(long)]
+        bedrock: bool,
     },
     /// Sign in with a Microsoft account.
     Login,
@@ -372,7 +375,16 @@ async fn run(cli: Cli) -> R<()> {
             loader,
             loader_version,
             from,
+            bedrock,
         } => {
+            if bedrock {
+                let mut cfg = InstanceConfig::new(&name, "", Loader::default());
+                cfg.edition = koko_core::instance::Edition::Bedrock;
+                let i = Instance::create(&layout.instances(), cfg)?;
+                println!("created {} (Bedrock Edition, via mcpelauncher)", i.id);
+                println!("note: {}", koko_core::bedrock::REQUIREMENTS);
+                return Ok(());
+            }
             let mut cfg = if let Some(src_name) = &from {
                 let src = find(&layout, src_name)?;
                 let mut c = src.config.clone();
