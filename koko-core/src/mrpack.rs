@@ -122,10 +122,14 @@ pub fn read_index(pack: &Path) -> Result<Index, CoreError> {
     Ok(idx)
 }
 
+/// Upper bound on what one pack may unpack to. Real packs are far below this.
+const MAX_UNPACKED: u64 = 8 * 1024 * 1024 * 1024;
+
 pub(crate) fn extract_overrides(pack: &Path, game_dir: &Path) -> Result<usize, CoreError> {
     let mut z = zip::ZipArchive::new(fs::File::open(pack)?)
         .map_err(|e| CoreError::Invalid(e.to_string()))?;
     let mut n = 0;
+    let mut total: u64 = 0;
     // `client-overrides` come second so they win over `overrides`.
     for prefix in ["overrides/", "client-overrides/"] {
         for i in 0..z.len() {
@@ -146,8 +150,16 @@ pub(crate) fn extract_overrides(pack: &Path, game_dir: &Path) -> Result<usize, C
             if let Some(p) = out.parent() {
                 fs::create_dir_all(p)?;
             }
+            total = total.saturating_add(e.size());
+            if total > MAX_UNPACKED {
+                return Err(CoreError::Invalid("pack unpacks to more than 8 GiB".into()));
+            }
             let mut f = fs::File::create(&out)?;
-            std::io::copy(&mut e, &mut f)?;
+            // Trust what is actually read, not the size the header claims.
+            let copied = std::io::copy(&mut (&mut e).take(MAX_UNPACKED), &mut f)?;
+            if copied >= MAX_UNPACKED {
+                return Err(CoreError::Invalid("pack file is too large".into()));
+            }
             n += 1;
         }
     }
@@ -295,6 +307,26 @@ fn add_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overrides_skip_traversal_entries() {
+        let t = tempfile::tempdir().unwrap();
+        let pack = t.path().join("p.zip");
+        let mut w = zip::ZipWriter::new(fs::File::create(&pack).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("overrides/config/a.toml", o).unwrap();
+        w.write_all(b"ok").unwrap();
+        w.start_file("overrides/../evil.txt", o).unwrap();
+        w.write_all(b"no").unwrap();
+        w.finish().unwrap();
+        let game = t.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        let n = extract_overrides(&pack, &game).unwrap();
+        assert_eq!(n, 1);
+        assert!(game.join("config/a.toml").is_file());
+        assert!(!t.path().join("evil.txt").exists());
+        assert!(!game.join("evil.txt").exists());
+    }
 
     #[test]
     fn path_safety() {
