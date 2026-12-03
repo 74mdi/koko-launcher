@@ -347,8 +347,16 @@ async fn run(cli: Cli) -> R<()> {
                     Ok(i) => println!(
                         "{:<24} {:<10} {:<8} {}",
                         i.id,
-                        i.config.mc_version,
-                        i.config.loader.kind.label(),
+                        if i.is_bedrock() {
+                            "bedrock"
+                        } else {
+                            i.config.mc_version.as_str()
+                        },
+                        if i.is_bedrock() {
+                            "Bedrock"
+                        } else {
+                            i.config.loader.kind.label()
+                        },
                         i.config.name
                     ),
                     Err(e) => eprintln!("broken instance: {e}"),
@@ -615,6 +623,17 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &instance)?;
             let c = &inst.config;
             let row = |k: &str, v: String| println!("{k:<14} {v}");
+            if inst.is_bedrock() {
+                row("edition", "Bedrock".to_string());
+                row(
+                    "backend",
+                    match koko_core::bedrock::detect() {
+                        Some(b) => b.label(),
+                        None => format!("not found ({})", koko_core::bedrock::INSTALL_HINT),
+                    },
+                );
+                return Ok(());
+            }
             row("minecraft", c.mc_version.clone());
             row(
                 "loader",
