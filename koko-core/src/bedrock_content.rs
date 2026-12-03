@@ -13,15 +13,12 @@ pub fn mojang_dir() -> Option<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
-    for candidate in [
+    [
         data.join("mcpelauncher/games/com.mojang"),
         home.join(".var/app/io.mrarm.mcpelauncher/data/mcpelauncher/games/com.mojang"),
-    ] {
-        if candidate.is_dir() {
-            return Some(candidate);
-        }
-    }
-    None
+    ]
+    .into_iter()
+    .find(|c| c.is_dir())
 }
 
 /// A bedrock world save.

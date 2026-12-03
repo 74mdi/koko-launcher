@@ -322,7 +322,7 @@ impl App {
         };
         let account = Accounts::load(&layout.accounts_file())
             .ok()
-            .and_then(|a| a.active_account().map(|r| account_label(r)));
+            .and_then(|a| a.active_account().map(account_label));
         let instances = load_instances(&layout);
         let selected = if instances.is_empty() { None } else { Some(0) };
         let (l, s) = (layout.clone(), settings.clone());
@@ -773,7 +773,7 @@ impl App {
                         let _ = a.remove(&uuid, &Keychain);
                         let _ = a.save(&self.layout.accounts_file());
                     }
-                    self.account = a.active_account().map(|r| account_label(r));
+                    self.account = a.active_account().map(account_label);
                 }
             }
             Msg::OfflineName(v) => self.offline_name = v,
@@ -803,7 +803,7 @@ impl App {
                 if let Ok(mut a) = Accounts::load(&self.layout.accounts_file()) {
                     if a.set_active(&uuid) {
                         let _ = a.save(&self.layout.accounts_file());
-                        self.account = a.active_account().map(|r| account_label(r));
+                        self.account = a.active_account().map(account_label);
                     }
                 }
             }
@@ -1757,7 +1757,7 @@ impl App {
             c = c.push(label(
                 p,
                 match &backend {
-                    Some(b) => format!("{}", b.label()),
+                    Some(b) => b.label(),
                     None => {
                         "mcpelauncher not set up yet - press play and Koko gets it for you (headless client, one time)".to_string()
                     }
