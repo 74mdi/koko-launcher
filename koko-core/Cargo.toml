@@ -23,7 +23,7 @@ tar = "0.4.46"
 hex = "0.4.3"
 sha1 = "0.11.0"
 md-5 = "0.10.6"
-koko-launch = { version = "0.2.2", path = "../koko-launch" }
+koko-launch = { version = "0.3.0", path = "../koko-launch" }
 
 [dev-dependencies]
 tempfile = "3"
