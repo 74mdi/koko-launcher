@@ -95,6 +95,8 @@ enum Cmd {
     CrashReport { instance: String, out: PathBuf },
     /// Show what an instance is made of: Minecraft, loader, Java, memory and hooks.
     Components { instance: String },
+    /// Scan the newest log and crash report for known problems and how to fix them.
+    Analyze { instance: String },
 }
 
 #[derive(Subcommand)]
@@ -455,6 +457,37 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &name)?;
             koko_core::mrpack::export(&inst, &out, "1.0.0")?;
             println!("wrote {}", out.display());
+        }
+        Cmd::Analyze { instance } => {
+            let inst = find(&layout, &instance)?;
+            let mut text = String::new();
+            for l in koko_core::logs::list_logs(&inst).iter().take(1) {
+                if let Ok(t) = koko_core::logs::read_log_tail(&l.path, 1 << 20, 4000) {
+                    text.push_str(&t);
+                }
+            }
+            let crash_dir = inst.game_dir().join("crash-reports");
+            let mut reports: Vec<_> = std::fs::read_dir(crash_dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+                .collect();
+            reports.sort();
+            if let Some(r) = reports.last() {
+                if let Ok(t) = std::fs::read_to_string(r) {
+                    text.push_str(&t);
+                }
+            }
+            let findings = koko_core::crashes::analyze(&text);
+            if findings.is_empty() {
+                println!("no known crash patterns in the newest logs");
+            }
+            for f in findings {
+                println!("{}: {}", f.rule, f.fix);
+                println!("   evidence: {}", f.evidence);
+            }
         }
         Cmd::Components { instance } => {
             let inst = find(&layout, &instance)?;

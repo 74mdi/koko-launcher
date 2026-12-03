@@ -1,0 +1,96 @@
+//! Spot known crash patterns in game logs and say what usually fixes them.
+
+/// A recognized problem in a log, with a plain-language fix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub rule: &'static str,
+    /// The matched line, trimmed.
+    pub evidence: String,
+    pub fix: &'static str,
+}
+
+/// Scan log text for known crash causes. First match per rule wins.
+pub fn analyze(text: &str) -> Vec<Finding> {
+    let rules: &[(&str, &[&str], &str)] = &[
+        (
+            "out of memory",
+            &["java.lang.OutOfMemoryError", "OutOfMemoryError"],
+            "the game ran out of memory: raise the memory limit in the instance options (or run `koko tune`)",
+        ),
+        (
+            "mixin failure",
+            &["Mixin apply failed", "mixin apply failed", "MixinApplyError"],
+            "a mod's code patch failed: update or remove the mod named near this line (`koko mods bisect` finds it)",
+        ),
+        (
+            "missing dependency",
+            &["Missing or unsupported mandatory dependencies", "requires any version of", "ModResolutionException"],
+            "a required mod is missing or the wrong version: the line names what is needed",
+        ),
+        (
+            "java too new for mod",
+            &["Unsupported class file major version"],
+            "a mod was built for an older Java: pick an older Java in the instance options",
+        ),
+        (
+            "java too old",
+            &["has been compiled by a more recent version of the Java Runtime"],
+            "the game or a mod needs a newer Java: pick a newer one in the instance options",
+        ),
+        (
+            "graphics",
+            &["GLFW error", "Failed to create window", "no support for OpenGL", "GLX", "failed to initialize OpenGL"],
+            "graphics driver trouble: update the GPU driver; `koko doctor` lists the card and driver",
+        ),
+        (
+            "incompatible mods",
+            &["Incompatible mod set", "incompatible with", "Conflicting"],
+            "two mods disagree: the line names them; disable one (`koko mods bisect` narrows it down)",
+        ),
+    ];
+    let mut out = Vec::new();
+    for (rule, needles, fix) in rules {
+        for line in text.lines() {
+            if needles.iter().any(|n| line.contains(n)) {
+                out.push(Finding {
+                    rule,
+                    evidence: line.trim().chars().take(160).collect(),
+                    fix,
+                });
+                break;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_oom_and_mixin() {
+        let log = "[12:00] info\n[12:01] java.lang.OutOfMemoryError: Java heap space\n[12:02] Mixin apply failed for sodium.mixins.json";
+        let f = analyze(log);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].rule, "out of memory");
+        assert_eq!(f[1].rule, "mixin failure");
+    }
+
+    #[test]
+    fn finds_java_mismatch_both_ways() {
+        assert_eq!(
+            analyze("Exception: Unsupported class file major version 61")[0].rule,
+            "java too new for mod"
+        );
+        assert_eq!(
+            analyze("net/x has been compiled by a more recent version of the Java Runtime (class file version 65.0)")[0].rule,
+            "java too old"
+        );
+    }
+
+    #[test]
+    fn clean_log_finds_nothing() {
+        assert!(analyze("[12:00] [Render thread/INFO]: everything is fine").is_empty());
+    }
+}

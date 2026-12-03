@@ -164,3 +164,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Components view: `koko components <instance>` shows what an instance is made of (Minecraft, loader, Java, memory, JVM args, hooks). Read-only for now; changing the Minecraft or loader version means a reinstall, which is a bigger piece.
 
 - Deck mode: `deck_mode` setting or KOKO_DECK=1 starts the app fullscreen with the UI at 1.4x scale, for TVs and handhelds like the Steam Deck. Verified with a real capture under Xvfb: window goes fullscreen (1280x800) and the larger UI renders. The scale_factor hook also makes the existing `ui_scale_percent` setting actually apply (it was ignored before); verified at 160%. Gamepad navigation is NOT implemented. Settings now deserialize with field defaults, so older settings.toml files keep working when new fields are added.
+
+## 2026-12-03 late night batch 4
+
+- Fixed a red CI: cargo fmt drift in loadouts.rs/update.rs (gate is clippy+fmt before commit from here on).
+- Crash analyzer: `koko analyze <instance>` scans the newest log and crash report for known patterns (OOM, mixin failure, missing dependency, Java too old/new, graphics, incompatible mods) and prints a plain-language fix with the evidence line. Unit tested per rule; verified live on the demo instance with a planted OOM line.
+- Note on the Improvement Pass brief's plugin-hardening line: there is no plugin system in the base build, and the brief says not to add features just to add them, so there is nothing to harden; decision recorded, WASM plugins deferred by design.
