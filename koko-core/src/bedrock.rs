@@ -30,7 +30,7 @@ pub const INSTALL_HINT: &str =
 
 /// License honesty: whose code this is and where it comes from.
 pub const BUNDLE_NOTICE: &str = "mcpelauncher is its own GPLv3 project by the minecraft-linux \
-authors. Koko ships or downloads the project's official build unmodified \
+authors. Koko ships or downloads the project's official build, Qt window dropped \
 (github.com/minecraft-linux/appimage-builder releases) and only starts it; the source is at \
 github.com/minecraft-linux/mcpelauncher-manifest.";
 
