@@ -16,6 +16,13 @@ pub struct ModMeta {
     pub authors: Vec<String>,
     /// `fabric`, `quilt`, `forge`, `neoforge` or empty when no metadata was found.
     pub loader: String,
+    /// Where the mod runs: `client`, `server`, `both`, or empty when the jar
+    /// does not say. Only Fabric's `environment` field declares this today.
+    pub side: String,
+    /// Required dependencies (mod id -> version range), Fabric only so far.
+    pub depends: BTreeMap<String, String>,
+    /// Mod ids this jar says it cannot run with, Fabric only so far.
+    pub breaks: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +44,21 @@ struct FabricJson {
     description: String,
     #[serde(default)]
     authors: Vec<serde_json::Value>,
+    #[serde(default)]
+    environment: String,
+    #[serde(default)]
+    depends: BTreeMap<String, String>,
+    #[serde(default)]
+    breaks: Vec<String>,
+}
+
+/// Fabric's `environment` value as a side word: `*` means both, empty means undeclared.
+fn side_of(environment: &str) -> String {
+    match environment {
+        "*" => "both".into(),
+        "client" | "server" => environment.into(),
+        _ => String::new(),
+    }
 }
 
 fn author_names(v: &[serde_json::Value]) -> Vec<String> {
@@ -77,6 +99,7 @@ fn toml_mods_meta(text: &str, loader: &str) -> Option<ModMeta> {
         description: s("description").trim().to_string(),
         authors,
         loader: loader.into(),
+        ..Default::default()
     })
 }
 
@@ -100,6 +123,7 @@ pub fn read_meta(jar: &Path) -> ModMeta {
                         description: s(&ql["metadata"]["description"]),
                         authors: Vec::new(),
                         loader: "quilt".into(),
+                        ..Default::default()
                     };
                 }
             } else if let Ok(f) = serde_json::from_str::<FabricJson>(&text) {
@@ -114,6 +138,9 @@ pub fn read_meta(jar: &Path) -> ModMeta {
                     description: f.description,
                     authors: author_names(&f.authors),
                     loader: "fabric".into(),
+                    side: side_of(&f.environment),
+                    depends: f.depends,
+                    breaks: f.breaks,
                 };
             }
         }
@@ -174,6 +201,63 @@ pub fn set_enabled(m: &LocalMod, enabled: bool) -> Result<PathBuf, CoreError> {
         fs::rename(&m.path, &to)?;
     }
     Ok(to)
+}
+
+/// A dependency problem among the enabled mods: a required mod id that is not
+/// installed, or a mod another enabled mod says it cannot run with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepIssue {
+    Missing {
+        by: String,
+        id: String,
+        range: String,
+    },
+    Conflict {
+        by: String,
+        id: String,
+        file: String,
+    },
+}
+
+/// Ids the game or loader always provides; they are never a jar in the mods folder.
+const PROVIDED: [&str; 4] = ["minecraft", "java", "fabricloader", "quilt_loader"];
+
+/// Check declared dependencies between enabled mods. Only jars whose metadata
+/// declares depends/breaks (Fabric today) take part; everything else is skipped.
+pub fn deps_check(mods: &[LocalMod]) -> Vec<DepIssue> {
+    let enabled: BTreeMap<&str, &LocalMod> = mods
+        .iter()
+        .filter(|m| m.enabled && !m.meta.id.is_empty())
+        .map(|m| (m.meta.id.as_str(), m))
+        .collect();
+    let mut out = Vec::new();
+    for m in mods.iter().filter(|m| m.enabled) {
+        let by = if m.meta.id.is_empty() {
+            m.file_name.clone()
+        } else {
+            m.meta.id.clone()
+        };
+        for (id, range) in &m.meta.depends {
+            if PROVIDED.contains(&id.as_str()) || enabled.contains_key(id.as_str()) {
+                continue;
+            }
+            out.push(DepIssue::Missing {
+                by: by.clone(),
+                id: id.clone(),
+                range: range.clone(),
+            });
+        }
+        for id in &m.meta.breaks {
+            if let Some(other) = enabled.get(id.as_str()) {
+                out.push(DepIssue::Conflict {
+                    by: by.clone(),
+                    id: id.clone(),
+                    file: other.file_name.clone(),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// Mod ids that appear in more than one enabled jar.
@@ -278,5 +362,48 @@ mod tests {
             .find(|m| m.file_name == "a-1.jar.disabled")
             .unwrap();
         assert!(set_enabled(back, true).unwrap().ends_with("a-1.jar"));
+    }
+    #[test]
+    fn fabric_side_and_deps_are_parsed_and_checked() {
+        let d = tempfile::tempdir().unwrap();
+        jar(
+            &d.path().join("sodium.jar"),
+            &[(
+                "fabric.mod.json",
+                r#"{"id":"sodium","version":"1","environment":"client","depends":{"fabric-api":"*","minecraft":"~1.21"}}"#,
+            )],
+        );
+        jar(
+            &d.path().join("bad.jar"),
+            &[(
+                "fabric.mod.json",
+                r#"{"id":"trouble","environment":"*","breaks":["sodium"]}"#,
+            )],
+        );
+        jar(
+            &d.path().join("off.jar.disabled"),
+            &[("fabric.mod.json", r#"{"id":"gone"}"#)],
+        );
+        let l = list(d.path());
+        let sodium = l.iter().find(|m| m.meta.id == "sodium").unwrap();
+        assert_eq!(sodium.meta.side, "client");
+        let trouble = l.iter().find(|m| m.meta.id == "trouble").unwrap();
+        assert_eq!(trouble.meta.side, "both");
+        let issues = deps_check(&l);
+        assert!(issues.contains(&DepIssue::Missing {
+            by: "sodium".into(),
+            id: "fabric-api".into(),
+            range: "*".into(),
+        }));
+        assert!(issues.contains(&DepIssue::Conflict {
+            by: "trouble".into(),
+            id: "sodium".into(),
+            file: "sodium.jar".into(),
+        }));
+        assert_eq!(
+            issues.len(),
+            2,
+            "minecraft is provided, disabled jars are skipped"
+        );
     }
 }

@@ -479,3 +479,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Launcher-wide 4: diagnostics bundle
 - `koko doctor --bundle` writes `<data>/doctor/koko-doctor-<time>.zip` with doctor.txt, system.txt, redacted settings.json and instances.txt. Settings keys containing token/secret/password/key/client_id/auth become `<redacted>`, proxy credentials are masked, the home path becomes `~` (reuses export::redact). Accounts, tokens and logs are never included; local only. Unit tested (redaction, proxy scrub, zip contents) and run for real on Linux. See docs/doctor.md.
+
+## Phase 3 Java 7 (part): mod side flag and dependency check
+- ModMeta now carries side (Fabric `environment`: client/server/both) plus depends and breaks. `koko mods list` shows `(client)`/`(server)` and --json gains `side`. New `koko mods deps <instance> [--json]`: missing required deps and declared conflicts among enabled mods (docs/mods.md). Unit tested with fixture jars; CLI run for real on a fixture instance (side flag, one conflict, one missing dep, JSON verified). Not done: dependency graph view, GUI bisect, Forge/NeoForge metadata for side/deps.

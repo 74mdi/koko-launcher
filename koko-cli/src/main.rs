@@ -725,6 +725,12 @@ enum ModsCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Check declared dependencies: required mods that are missing, and mods another mod says it cannot run with. Fabric metadata only.
+    Deps {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
     Search {
         query: String,
         #[arg(long)]
@@ -2371,18 +2377,23 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
             if json {
                 let rows: Vec<_> = list
                     .iter()
-                    .map(|m| serde_json::json!({"file": m.file_name, "enabled": m.enabled, "id": m.meta.id, "name": m.meta.name, "version": m.meta.version, "loader": m.meta.loader}))
+                    .map(|m| serde_json::json!({"file": m.file_name, "enabled": m.enabled, "id": m.meta.id, "name": m.meta.name, "version": m.meta.version, "loader": m.meta.loader, "side": m.meta.side}))
                     .collect();
                 println!("{}", serde_json::to_string_pretty(&rows)?);
                 return Ok(());
             }
             for m in &list {
+                let side = match m.meta.side.as_str() {
+                    "client" | "server" => format!(" ({})", m.meta.side),
+                    _ => String::new(),
+                };
                 println!(
-                    "{} {:<40} {:<24} {}",
+                    "{} {:<40} {:<24} {}{}",
                     if m.enabled { "on " } else { "off" },
                     m.file_name,
                     m.meta.id,
-                    m.meta.version
+                    m.meta.version,
+                    side
                 );
             }
             for (id, files) in koko_core::mods::duplicates(&list) {
@@ -2450,6 +2461,39 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
             } else {
                 for l in lines {
                     println!("{l}");
+                }
+            }
+        }
+        ModsCmd::Deps { instance, json } => {
+            use koko_core::mods::DepIssue;
+            let inst = find(layout, &instance)?;
+            let list = koko_core::mods::list(&inst.mods_dir());
+            let issues = koko_core::mods::deps_check(&list);
+            if json {
+                let rows: Vec<_> = issues
+                    .iter()
+                    .map(|i| match i {
+                        DepIssue::Missing { by, id, range } => {
+                            serde_json::json!({"kind": "missing", "by": by, "id": id, "range": range})
+                        }
+                        DepIssue::Conflict { by, id, file } => {
+                            serde_json::json!({"kind": "conflict", "by": by, "id": id, "file": file})
+                        }
+                    })
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else if issues.is_empty() {
+                println!("every declared dependency is satisfied");
+            } else {
+                for i in &issues {
+                    match i {
+                        DepIssue::Missing { by, id, range } => {
+                            println!("missing  {by} needs {id} ({range}), which is not installed")
+                        }
+                        DepIssue::Conflict { by, id, file } => {
+                            println!("conflict {by} cannot run with {id} ({file})")
+                        }
+                    }
                 }
             }
         }
