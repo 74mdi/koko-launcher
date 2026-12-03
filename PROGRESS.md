@@ -205,3 +205,5 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - UI: java/bedrock toggle in the new-instance form (bedrock hides version+loader, shows the requirements text); sidebar cards and the header say "Bedrock Edition"; play view shows backend status + requirements; play spawns mcpelauncher or shows the install hint; other tabs show "applies to Java Edition". TESTED live: created "bedrock ui" in the window, pressed play, got the honest not-found note. Launching mcpelauncher itself is untested (not installed in the sandbox).
 - CLI: koko create NAME --bedrock. TESTED live.
 - NOT done yet: per-instance Bedrock data dirs (mcpelauncher-client -dg), version pinning for Bedrock, auto-installing mcpelauncher.
+
+Bedrock follow-ups (same day): koko launch handles bedrock instances (spawns mcpelauncher, waits, honest error with the install hint when missing - TESTED against a fake mcpelauncher binary and the not-found path); koko list shows "bedrock / Bedrock" instead of empty/Vanilla (TESTED); koko components prints edition + backend for bedrock instances (TESTED); the window selects the instance that was just created (compile-tested).
