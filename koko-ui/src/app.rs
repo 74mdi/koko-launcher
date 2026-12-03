@@ -37,6 +37,7 @@ pub fn run() -> iced::Result {
     let app = iced::application(App::boot, App::update, App::view)
         .title("Koko Launcher")
         .theme(App::theme)
+        .subscription(App::subscription)
         .font(FONT_REGULAR)
         .font(FONT_MEDIUM)
         .default_font(FAMILY)
@@ -210,6 +211,11 @@ enum Msg {
     RunDoctor,
     DoctorDone(Vec<koko_core::doctor::Check>),
     CheckAppUpdate,
+    PaletteToggle,
+    PaletteQuery(String),
+    PaletteMove(i32),
+    PaletteRun(Option<usize>),
+    Key(iced::keyboard::Key, iced::keyboard::Modifiers),
     AppUpdateDone(Result<koko_core::update::ReleaseInfo, String>),
 }
 
@@ -306,6 +312,10 @@ struct App {
     cf_key: String,
     doctor: Option<Vec<koko_core::doctor::Check>>,
     note: Option<String>,
+    // command palette (Ctrl+K)
+    palette_open: bool,
+    palette_query: String,
+    palette_sel: usize,
 }
 
 fn load_instances(layout: &Layout) -> Vec<Instance> {
@@ -410,6 +420,9 @@ impl App {
             busy: false,
             jvm_args: String::new(),
             note: None,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_sel: 0,
         };
         app.sync_selection();
         app.refresh_inst_icons();
@@ -546,6 +559,58 @@ impl App {
                 });
             }
             Msg::Go(p) => self.page = p,
+            Msg::PaletteToggle => {
+                self.palette_open = !self.palette_open;
+                self.palette_query.clear();
+                self.palette_sel = 0;
+                if self.palette_open {
+                    return iced::widget::operation::focus(PALETTE_INPUT);
+                }
+            }
+            Msg::PaletteQuery(q) => {
+                self.palette_query = q;
+                self.palette_sel = 0;
+            }
+            Msg::PaletteMove(d) => {
+                let n = self.palette_hits().len() as i32;
+                if n > 0 {
+                    self.palette_sel = (self.palette_sel as i32 + d).rem_euclid(n) as usize;
+                }
+            }
+            Msg::PaletteRun(pick) => {
+                let hits = self.palette_hits();
+                let at = pick.unwrap_or(self.palette_sel);
+                self.palette_open = false;
+                self.palette_query.clear();
+                if let Some((_, m)) = hits.into_iter().nth(at) {
+                    return self.update(m);
+                }
+            }
+            Msg::Key(key, mods) => {
+                use iced::keyboard::key::Named;
+                use iced::keyboard::Key;
+                if self.palette_open {
+                    match key.as_ref() {
+                        Key::Named(Named::Escape) => return self.update(Msg::PaletteToggle),
+                        Key::Named(Named::ArrowDown) => return self.update(Msg::PaletteMove(1)),
+                        Key::Named(Named::ArrowUp) => return self.update(Msg::PaletteMove(-1)),
+                        Key::Character("k") if mods.command() => {
+                            return self.update(Msg::PaletteToggle)
+                        }
+                        _ => {}
+                    }
+                } else if mods.command() {
+                    match key.as_ref() {
+                        Key::Character("k") => return self.update(Msg::PaletteToggle),
+                        Key::Character("1") => self.page = Page::Instances,
+                        Key::Character("2") => self.page = Page::Account,
+                        Key::Character("3") => self.page = Page::Settings,
+                        Key::Character("n") => return self.update(Msg::NewToggle),
+                        Key::Named(Named::Enter) => return self.update(Msg::Launch),
+                        _ => {}
+                    }
+                }
+            }
             Msg::Pick(i) => {
                 self.selected = Some(i);
                 self.page = Page::Instances;
@@ -1630,7 +1695,105 @@ fn field<'a>(
         .style(move |_, s| field_style(p, s))
 }
 
+const PALETTE_INPUT: &str = "palette-input";
+
 impl App {
+    fn subscription(&self) -> iced::Subscription<Msg> {
+        iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                Some(Msg::Key(key, modifiers))
+            }
+            _ => None,
+        })
+    }
+
+    /// Every action the palette can run, in the order shown when the query is empty.
+    fn palette_commands(&self) -> Vec<(String, Msg)> {
+        let mut v: Vec<(String, Msg)> = Vec::new();
+        if let Some(i) = self.selected.and_then(|i| self.instances.get(i)) {
+            if self.running {
+                v.push((format!("Stop {}", i.config.name), Msg::Stop));
+            } else {
+                v.push((format!("Launch {}", i.config.name), Msg::Launch));
+            }
+        }
+        v.push(("New instance".into(), Msg::NewToggle));
+        for (i, inst) in self.instances.iter().enumerate() {
+            v.push((format!("Open {}", inst.config.name), Msg::Pick(i)));
+        }
+        for (name, t) in [
+            ("Mods", Tab::Mods),
+            ("Worlds", Tab::Worlds),
+            ("Packs", Tab::Packs),
+            ("Logs", Tab::Logs),
+            ("Servers", Tab::Servers),
+            ("Options", Tab::Options),
+        ] {
+            v.push((format!("Show {name} tab"), Msg::Tab(t)));
+        }
+        v.push(("Go to Instances".into(), Msg::Go(Page::Instances)));
+        v.push(("Go to Account".into(), Msg::Go(Page::Account)));
+        v.push(("Go to Settings".into(), Msg::Go(Page::Settings)));
+        v.push(("Toggle light and dark theme".into(), Msg::ToggleTheme));
+        v.push(("Open instance folder".into(), Msg::OpenFolder));
+        v.push(("Run doctor".into(), Msg::RunDoctor));
+        v.push(("Check for Koko updates".into(), Msg::CheckAppUpdate));
+        v
+    }
+
+    fn palette_hits(&self) -> Vec<(String, Msg)> {
+        let all = self.palette_commands();
+        let labels: Vec<String> = all.iter().map(|(l, _)| l.clone()).collect();
+        crate::palette::rank(&self.palette_query, &labels)
+            .into_iter()
+            .map(|i| all[i].clone())
+            .collect()
+    }
+
+    fn palette_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let hits = self.palette_hits();
+        let mut list = Column::new().spacing(2);
+        for (i, (label, _)) in hits.iter().take(9).enumerate() {
+            let sel = i == self.palette_sel;
+            list = list.push(
+                button(text(label.clone()).size(design::TEXT_BASE))
+                    .on_press(Msg::PaletteRun(Some(i)))
+                    .width(Fill)
+                    .padding(design::SPACE_2)
+                    .style(move |_, st| {
+                        button_style(p, if sel { Kind::Selected } else { Kind::Quiet }, st)
+                    }),
+            );
+        }
+        if hits.is_empty() {
+            list = list.push(
+                text("nothing matches")
+                    .size(design::TEXT_BASE)
+                    .color(p.ink3),
+            );
+        }
+        let input = text_input("Type a command", &self.palette_query)
+            .id(PALETTE_INPUT)
+            .on_input(Msg::PaletteQuery)
+            .on_submit(Msg::PaletteRun(None))
+            .padding(design::SPACE_2)
+            .size(design::TEXT_BASE)
+            .style(move |_, s| field_style(p, s));
+        let card = container(column![input, list].spacing(design::SPACE_2))
+            .padding(design::SPACE_3)
+            .width(Length::Fixed(460.0))
+            .style(move |_| panel(p));
+        container(card)
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::Center)
+            .padding(iced::Padding {
+                top: 80.0,
+                ..Default::default()
+            })
+            .into()
+    }
+
     fn view(&self) -> Element<'_, Msg> {
         let p = palette(self.theme);
         let body: Element<Msg> = match self.page {
@@ -1648,15 +1811,19 @@ impl App {
             );
         }
         main = main.push(body);
-        container(row![
+        let base = container(row![
             self.sidebar(p),
             container(scrollable(main))
                 .padding(design::SPACE_4)
                 .width(Fill)
                 .height(Fill)
         ])
-        .style(move |_| fill(p.bg))
-        .into()
+        .style(move |_| fill(p.bg));
+        if self.palette_open {
+            iced::widget::stack![base, self.palette_view(p)].into()
+        } else {
+            base.into()
+        }
     }
 
     fn sidebar(&self, p: &'static Palette) -> Element<'_, Msg> {

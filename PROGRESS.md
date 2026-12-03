@@ -390,3 +390,8 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - TESTED FOR REAL: installed vanilla 1.21.4 online, then `koko launch` inside an empty network namespace (`unshare -rn`, no network at all) with an offline profile. The game started and reached "Setting user: Alex" (Xvfb, software GL, no audio). Launch needs no network once an instance has been installed once. Fabric/Forge profiles already keep their JSON on disk (unit/CI covered), but a no-network launch of those was NOT run.
 - Bug found by that run: 1.21.x passed the literal text `--quickPlayPath ${quickPlayPath}` to the game. Fixed: the feature is off, and joining a server still uses `--quickPlayMultiplayer` (command test asserts both).
 - Still untested: joining an offline-mode server, and a launch where only the Mojang manifest host is blocked.
+
+## Phase 2: Ctrl+K command palette and keyboard shortcuts
+- Ctrl+K opens a palette: fuzzy search over launch/stop, new instance, open instance, tabs, pages, theme, folder, doctor, update check. Up/Down move, Enter runs, Esc closes. Ctrl+1/2/3 switch page, Ctrl+N new instance, Ctrl+Enter launch. Ranking is unit tested (koko-ui/src/palette.rs).
+- TESTED FOR REAL in Xvfb with xdotool: palette opens, filters "set" with "Go to Settings" first, Down moves the selection, Esc closes, Ctrl+3 opens Settings. Screenshots: /downloads/palette-down.png, key-ctrl3.png. (Xvfb software rendering shows each frame one event late, so screenshots were taken after a mouse move.)
+- NOT done: palette items for mods/world actions, accessibility audit (screen reader labels), Tab-order check, tray, notifications, a CLI twin (the palette runs actions that all already exist as CLI commands).
