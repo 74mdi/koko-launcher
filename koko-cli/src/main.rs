@@ -461,6 +461,7 @@ async fn run(cli: Cli) -> R<()> {
                 AccountRecord {
                     uuid: session.uuid.clone(),
                     name: session.name.clone(),
+                    kind: koko_core::accounts::AccountKind::Microsoft,
                 },
                 &tokens.refresh_token,
                 &Keychain,

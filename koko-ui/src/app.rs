@@ -78,6 +78,14 @@ enum Tab {
     Options,
 }
 
+/// Sidebar label for an account: offline ones say so.
+fn account_label(r: &koko_core::accounts::AccountRecord) -> String {
+    match r.kind {
+        koko_core::accounts::AccountKind::Microsoft => r.name.clone(),
+        koko_core::accounts::AccountKind::Offline => format!("{} (offline)", r.name),
+    }
+}
+
 /// Playtime as "played 42 min" or "played 3h 12m".
 fn played_line(secs: u64) -> String {
     let m = secs / 60;
@@ -145,6 +153,9 @@ enum Msg {
     GameExit(Option<i32>),
     LaunchFailed(String),
     LoginStart,
+    OfflineName(String),
+    AddOffline,
+    UseAccount(String),
     LoginCode(Result<DeviceCode, String>),
     LoginDone(Result<String, String>),
     SignOut,
@@ -246,6 +257,7 @@ struct App {
     // account
     account: Option<String>,
     login: Option<DeviceCode>,
+    offline_name: String,
     // mods
     mods: Vec<LocalMod>,
     query: String,
@@ -301,7 +313,7 @@ impl App {
         };
         let account = Accounts::load(&layout.accounts_file())
             .ok()
-            .and_then(|a| a.active_account().map(|r| r.name.clone()));
+            .and_then(|a| a.active_account().map(|r| account_label(r)));
         let instances = load_instances(&layout);
         let selected = if instances.is_empty() { None } else { Some(0) };
         let (l, s) = (layout.clone(), settings.clone());
@@ -346,6 +358,7 @@ impl App {
             stop: Arc::new(Notify::new()),
             account,
             login: None,
+            offline_name: String::new(),
             mods: Vec::new(),
             query: String::new(),
             browse_kind: BrowseKind::Mods,
@@ -742,7 +755,38 @@ impl App {
                         let _ = a.remove(&uuid, &Keychain);
                         let _ = a.save(&self.layout.accounts_file());
                     }
-                    self.account = a.active_account().map(|r| r.name.clone());
+                    self.account = a.active_account().map(|r| account_label(r));
+                }
+            }
+            Msg::OfflineName(v) => self.offline_name = v,
+            Msg::AddOffline => {
+                match Accounts::load(&self.layout.accounts_file())
+                    .map_err(|e| e.to_string())
+                    .and_then(|mut a| {
+                        let rec = a
+                            .add_offline(&self.offline_name)
+                            .map_err(|e| e.to_string())?;
+                        a.save(&self.layout.accounts_file())
+                            .map_err(|e| e.to_string())?;
+                        Ok(account_label(&rec))
+                    }) {
+                    Ok(label) => {
+                        self.account = Some(label);
+                        self.offline_name.clear();
+                        self.note = Some(
+                            "offline testing account active: online-mode servers will refuse it"
+                                .to_string(),
+                        );
+                    }
+                    Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::UseAccount(uuid) => {
+                if let Ok(mut a) = Accounts::load(&self.layout.accounts_file()) {
+                    if a.set_active(&uuid) {
+                        let _ = a.save(&self.layout.accounts_file());
+                        self.account = a.active_account().map(|r| account_label(r));
+                    }
                 }
             }
             Msg::ModToggle(i) => {
@@ -2248,6 +2292,63 @@ impl App {
                     Some(Msg::LoginStart),
                 ));
             }
+        }
+        let accounts = Accounts::load(&self.layout.accounts_file()).unwrap_or_default();
+        if accounts.accounts.len() > 1 {
+            let mut list = Column::new().spacing(2);
+            for r in &accounts.accounts {
+                let kind = match r.kind {
+                    koko_core::accounts::AccountKind::Microsoft => "microsoft",
+                    koko_core::accounts::AccountKind::Offline => "offline, testing",
+                };
+                let active = r.uuid == accounts.active;
+                list = list.push(
+                    row![
+                        text(r.name.clone())
+                            .size(design::TEXT_BASE)
+                            .color(p.ink)
+                            .width(Fill),
+                        text(if active {
+                            format!("{kind}, active")
+                        } else {
+                            kind.to_string()
+                        })
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                        btn(
+                            p,
+                            "use",
+                            Kind::Quiet,
+                            (!active).then(|| Msg::UseAccount(r.uuid.clone())),
+                        ),
+                    ]
+                    .spacing(design::SPACE_2)
+                    .align_y(iced::Center),
+                );
+            }
+            c = c.push(label(p, "accounts"));
+            c = c.push(list);
+        }
+        c = c.push(label(p, "offline account for testing"));
+        if accounts.has_microsoft() {
+            c = c.push(
+                row![
+                    field(p, "player name", &self.offline_name, Msg::OfflineName,),
+                    btn(p, "add", Kind::Quiet, Some(Msg::AddOffline)),
+                ]
+                .spacing(design::SPACE_2),
+            );
+            c = c.push(
+                text("For developers and testing only: no Xbox Live, and online-mode servers will refuse an offline account.")
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+            );
+        } else {
+            c = c.push(
+                text("Sign in with Microsoft first; offline testing accounts only exist alongside a real account.")
+                    .size(design::TEXT_SM)
+                    .color(p.ink3),
+            );
         }
         c.into()
     }

@@ -86,6 +86,7 @@ pub async fn login_finish(
             AccountRecord {
                 uuid: session.uuid.clone(),
                 name: session.name.clone(),
+                kind: crate::accounts::AccountKind::Microsoft,
             },
             &tokens.refresh_token,
             store,
@@ -108,6 +109,17 @@ pub async fn launch_account(
         .active_account()
         .ok_or("no account, sign in first")?
         .clone();
+    if rec.kind == crate::accounts::AccountKind::Offline {
+        // Developer testing account: the offline UUID Minecraft itself
+        // would use, no token. Online-mode servers will refuse it.
+        return Ok(Account {
+            name: rec.name,
+            uuid: rec.uuid,
+            access_token: "0".to_string(),
+            xuid: String::new(),
+            client_id: String::new(),
+        });
+    }
     let refresh = accounts
         .refresh_token(&rec.uuid, store)
         .map_err(|e| e.to_string())?

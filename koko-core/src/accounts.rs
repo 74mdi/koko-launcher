@@ -42,10 +42,35 @@ impl SecretStore for MemoryStore {
     }
 }
 
+/// Microsoft is the real way in. Offline is a developer testing account,
+/// only ever added next to a real Microsoft account.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccountKind {
+    #[default]
+    Microsoft,
+    Offline,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountRecord {
     pub uuid: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: AccountKind,
+}
+
+/// The UUID Minecraft itself gives an offline player, so worlds and
+/// servers see the same id as the real game would.
+pub fn offline_uuid(name: &str) -> String {
+    use md5::Digest;
+    let mut h = md5::Md5::new();
+    h.update(format!("OfflinePlayer:{name}").as_bytes());
+    let out = h.finalize();
+    let mut b: [u8; 16] = out.into();
+    b[6] = (b[6] & 0x0f) | 0x30; // version 3 (name-based md5)
+    b[8] = (b[8] & 0x3f) | 0x80; // ietf variant
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +134,54 @@ impl Accounts {
         store.get(&key(uuid))
     }
 
+    /// Offline accounts exist for developer testing and only alongside a
+    /// real Microsoft account (the owner's rule).
+    pub fn has_microsoft(&self) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| a.kind == AccountKind::Microsoft)
+    }
+
+    /// Add a developer testing account. It becomes the active one so it can
+    /// be used right away; it cannot join online-mode servers.
+    pub fn add_offline(&mut self, name: &str) -> Result<AccountRecord, CoreError> {
+        if !self.has_microsoft() {
+            return Err(CoreError::Invalid(
+                "sign in with Microsoft first: offline accounts are for testing alongside a real account"
+                    .into(),
+            ));
+        }
+        let name = name.trim();
+        if name.len() < 3
+            || name.len() > 16
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(CoreError::Invalid(
+                "a player name is 3-16 letters, digits or _".into(),
+            ));
+        }
+        let rec = AccountRecord {
+            uuid: offline_uuid(name),
+            name: name.to_string(),
+            kind: AccountKind::Offline,
+        };
+        match self.accounts.iter_mut().find(|a| a.uuid == rec.uuid) {
+            Some(a) => *a = rec.clone(),
+            None => self.accounts.push(rec.clone()),
+        }
+        self.active = rec.uuid.clone();
+        Ok(rec)
+    }
+
+    pub fn set_active(&mut self, uuid: &str) -> bool {
+        if self.accounts.iter().any(|a| a.uuid == uuid) {
+            self.active = uuid.to_string();
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn active_account(&self) -> Option<&AccountRecord> {
         self.accounts
             .iter()
@@ -134,10 +207,41 @@ impl Accounts {
 mod tests {
     use super::*;
 
+    #[test]
+    fn offline_needs_a_microsoft_account_first() {
+        let mut a = Accounts::default();
+        assert!(a.add_offline("DevTest").is_err());
+        a.accounts.push(rec("u1", "Steve"));
+        let r = a.add_offline("DevTest").unwrap();
+        assert_eq!(r.kind, AccountKind::Offline);
+        assert_eq!(a.active, r.uuid);
+        assert!(a.add_offline("x").is_err(), "name too short");
+        assert!(a.add_offline("bad name!").is_err(), "bad chars");
+    }
+
+    #[test]
+    fn offline_uuid_matches_minecrafts_scheme() {
+        // name-based md5 UUID of "OfflinePlayer:<name>", no dashes
+        let u = offline_uuid("DevTest");
+        assert_eq!(u.len(), 32);
+        assert_eq!(u.chars().nth(12), Some('3'));
+        assert!(matches!(u.chars().nth(16), Some('8' | '9' | 'a' | 'b')));
+    }
+
+    #[test]
+    fn set_active_only_for_known_accounts() {
+        let mut a = Accounts::default();
+        a.accounts.push(rec("u1", "Steve"));
+        assert!(a.set_active("u1"));
+        assert_eq!(a.active, "u1");
+        assert!(!a.set_active("nope"));
+    }
+
     fn rec(u: &str, n: &str) -> AccountRecord {
         AccountRecord {
             uuid: u.into(),
             name: n.into(),
+            kind: AccountKind::Microsoft,
         }
     }
 
