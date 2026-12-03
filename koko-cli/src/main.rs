@@ -255,7 +255,27 @@ enum Cmd {
     /// Check a server.
     Ping { address: String },
     /// List the worlds in an instance.
-    Worlds { instance: String },
+    Worlds {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List world backups, newest first.
+    BackupList {
+        instance: String,
+        world: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Restore a backup by file name. The current world is moved aside, never deleted.
+    Restore { instance: String, backup: String },
+    /// Delete all but the newest N backups of a world.
+    BackupPrune {
+        instance: String,
+        world: String,
+        #[arg(long, default_value_t = 5)]
+        keep: usize,
+    },
     /// Zip a world into the instance's backups folder.
     Backup { instance: String, world: String },
     /// List an instance's screenshots, newest first.
@@ -840,11 +860,47 @@ async fn run(cli: Cli) -> R<()> {
                 if s.modded { " | modded" } else { "" }
             );
         }
-        Cmd::Worlds { instance } => {
+        Cmd::Worlds { instance, json } => {
             let inst = find(&layout, &instance)?;
-            for w in koko_core::worlds::list_worlds(&inst) {
-                println!("{:<32} {:>8.1} MB", w.folder, w.size_bytes as f64 / 1e6);
+            let ws = koko_core::worlds::list_worlds(&inst);
+            if json {
+                let v: Vec<_> = ws.iter().map(|w| serde_json::json!({"folder": w.folder, "size_bytes": w.size_bytes, "modified": w.modified})).collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                for w in ws {
+                    println!("{:<32} {:>8.1} MB", w.folder, w.size_bytes as f64 / 1e6);
+                }
             }
+        }
+        Cmd::BackupList {
+            instance,
+            world,
+            json,
+        } => {
+            let inst = find(&layout, &instance)?;
+            let bs = koko_core::worlds::list_backups(&inst, world.as_deref());
+            if json {
+                let v: Vec<_> = bs.iter().map(|b| serde_json::json!({"file": b.file, "world": b.world, "size_bytes": b.size_bytes, "created": b.created})).collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                for b in bs {
+                    println!("{:<40} {:>8.1} MB", b.file, b.size_bytes as f64 / 1e6);
+                }
+            }
+        }
+        Cmd::Restore { instance, backup } => {
+            let inst = find(&layout, &instance)?;
+            let w = koko_core::worlds::restore_backup(&inst, &backup)?;
+            println!("restored {w}. The previous copy, if any, was kept as {w}.before-restore-*");
+        }
+        Cmd::BackupPrune {
+            instance,
+            world,
+            keep,
+        } => {
+            let inst = find(&layout, &instance)?;
+            let n = koko_core::worlds::prune_backups(&inst, &world, keep)?;
+            println!("deleted {n} old backup(s), kept the newest {keep}");
         }
         Cmd::Backup { instance, world } => {
             let inst = find(&layout, &instance)?;

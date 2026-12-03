@@ -358,3 +358,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Phase 2: accounts and skins (first pass)
 - `koko-core::skins` and `koko skin show|set|cape` (--json on show). Mock tested (7 tests). The real upload is NOT verified: it needs a signed-in Microsoft account.
 - Offline profiles have no skin to manage and say so plainly. No Ely.by, authlib-injector or skin servers.
+
+## Phase 2: worlds, backups (first pass)
+- `koko worlds --json`, `backup-list`, `restore`, `backup-prune --keep N`. Restore stages the zip, rejects unsafe paths, moves an existing world aside (never deletes). Unit tested; CLI run by hand against a real data dir (backup, edit, restore, prune).
+- NOT done yet: scheduled backups, servers.dat editor, quick-join, local server, GUI world browser.
