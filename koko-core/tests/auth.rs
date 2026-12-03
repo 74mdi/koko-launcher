@@ -86,3 +86,36 @@ async fn child_account_and_no_xbox_are_reported_plainly() {
     let e = a.minecraft_session("tok").await.unwrap_err();
     assert!(matches!(e, AuthError::Bad(_)));
 }
+
+#[tokio::test]
+async fn refresh_rotates_the_token_when_microsoft_sends_a_new_one() {
+    let s = support::start().await;
+    s.put(
+        "/token",
+        r#"{"access_token":"new-access","refresh_token":"new-refresh"}"#,
+    );
+    let t = auth(&s.base).refresh("old-refresh").await.unwrap();
+    assert_eq!(
+        (t.access_token.as_str(), t.refresh_token.as_str()),
+        ("new-access", "new-refresh")
+    );
+}
+
+#[tokio::test]
+async fn refresh_keeps_the_old_token_when_none_is_returned() {
+    let s = support::start().await;
+    s.put("/token", r#"{"access_token":"new-access"}"#);
+    let t = auth(&s.base).refresh("old-refresh").await.unwrap();
+    assert_eq!(t.refresh_token, "old-refresh");
+}
+
+#[tokio::test]
+async fn refresh_reports_an_expired_sign_in() {
+    let s = support::start().await;
+    s.put("/token", r#"{"error":"invalid_grant"}"#);
+    let e = auth(&s.base).refresh("old-refresh").await.unwrap_err();
+    assert!(
+        matches!(e, AuthError::Bad(ref m) if m == "invalid_grant"),
+        "{e:?}"
+    );
+}
