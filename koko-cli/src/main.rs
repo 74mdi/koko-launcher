@@ -2051,10 +2051,15 @@ async fn launch(
     }
     let dl = downloader(settings)?;
     let accounts = Accounts::load(&layout.accounts_file())?;
-    let rec = accounts
-        .active_account()
-        .ok_or("no account, run `koko login` first")?
-        .clone();
+    let rec = match accounts.active_account() {
+        Some(r) => r.clone(),
+        None if print_command => AccountRecord {
+            name: "Player".into(),
+            uuid: "00000000-0000-0000-0000-000000000000".into(),
+            kind: koko_core::accounts::AccountKind::Offline,
+        },
+        None => return Err("no account, run `koko login` first".into()),
+    };
     let account = if rec.kind == koko_core::accounts::AccountKind::Offline || print_command {
         // No sign-in, no token, no network: the offline uuid the game itself would use.
         eprintln!(

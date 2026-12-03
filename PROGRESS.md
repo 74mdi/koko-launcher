@@ -441,5 +441,5 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Java 2: JVM presets and final command line
 - Preset table (8 presets), `koko jvm-preset list|apply`, `launch --print-command --json`, warnings for Java/RAM mismatch.
-- Tested: unit tests for presets and warnings. Not tested: `--print-command` end to end, ZGC/Shenandoah on real JVMs.
+- Tested: unit tests for presets and warnings. Tested for real locally: `launch --print-command --json` on 1.20.4 with a signed-out profile. Not tested: ZGC/Shenandoah on real JVMs.
 - GUI picker not done.
