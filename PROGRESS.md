@@ -327,3 +327,4 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - 5 new fuzz targets (crash_analyze, offline_name, uri_parse, adoptium_json, safe_relative; 8 total). Each ran 12-15 s locally on nightly with no crash (170k to 1.8M runs). The one crash found was my own wrong assertion in the harness (the offline uuid is 32 hex without dashes), not a product bug.
 - CI: `fuzz` job runs every target 20 s. Test matrix widened to Linux x64/arm64, Windows x64/arm64, macOS arm64/x64. NOT YET RUN on the new runners; Windows and macOS test failures may appear and will be fixed from the CI logs.
 - Mocked-server integration tests already exist (koko-core/tests: auth chain, install, refresh) and use a local HTTP server.
+- Item 8: docs/compatibility.md widened (1.8.9, 1.14.4 unresolved, 1.18.2, 1.19.4, 1.20.4, 1.21.1, Fabric 1.21.4, platform table). All from real runs today on this machine.
