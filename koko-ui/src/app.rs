@@ -3,7 +3,7 @@ use crate::icons::{icon, BACK, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
 use crate::style::{button_style, field_style, fill, panel, Kind};
 use iced::widget::{
     button, column, container, image, pick_list, progress_bar, row, scrollable, space, text,
-    text_input, toggler, Column, Row,
+    text_editor, text_input, toggler, Column, Row,
 };
 use iced::{Element, Fill, Font, Length, Size, Task};
 use koko_core::accounts::Accounts;
@@ -185,6 +185,9 @@ enum Msg {
     BackupWorld(String),
     LogsRefresh,
     LogSelect(usize),
+    LogEdit(text_editor::Action),
+    LogCopy,
+    LogCopyLive,
     ServerAddr(String),
     ServerPing,
     ServerPingDone(Result<koko_core::servers::Status, String>),
@@ -335,7 +338,9 @@ struct App {
     shot_handles: Vec<iced::widget::image::Handle>,
     logs: Vec<koko_core::logs::LogFile>,
     log_sel: Option<usize>,
-    log_text: String,
+    /// Selected log file, prettified (log4j XML events become readable lines).
+    /// Held as editor content so the view is selectable; edits are dropped.
+    log_content: text_editor::Content,
     server_addr: String,
     server_status: Option<Result<koko_core::servers::Status, String>>,
     pinging: bool,
@@ -473,7 +478,7 @@ impl App {
             shot_handles: Vec::new(),
             logs: Vec::new(),
             log_sel: None,
-            log_text: String::new(),
+            log_content: text_editor::Content::new(),
             server_addr: String::new(),
             server_status: None,
             pinging: false,
@@ -550,21 +555,35 @@ impl App {
     }
 
     fn reload_logs(&mut self) {
+        // the 2 s tick calls this while the user may be selecting text: only
+        // rebuild the editor content when the selected file actually changed.
+        let before = self
+            .log_sel
+            .and_then(|i| self.logs.get(i))
+            .map(|l| (l.path.clone(), l.size_bytes, l.modified));
+        let before_sel = self.log_sel;
         self.logs = self
             .current()
             .map_or_else(Vec::new, koko_core::logs::list_logs);
         if self.log_sel.is_none_or(|i| i >= self.logs.len()) {
             self.log_sel = if self.logs.is_empty() { None } else { Some(0) };
         }
-        self.load_selected_log();
+        let after = self
+            .log_sel
+            .and_then(|i| self.logs.get(i))
+            .map(|l| (l.path.clone(), l.size_bytes, l.modified));
+        if before != after || before_sel != self.log_sel {
+            self.load_selected_log();
+        }
     }
 
     fn load_selected_log(&mut self) {
-        self.log_text = self
+        let raw = self
             .log_sel
             .and_then(|i| self.logs.get(i))
-            .and_then(|l| koko_core::logs::read_log_tail(&l.path, 1 << 18, 500).ok())
+            .and_then(|l| koko_core::logs::read_log_tail(&l.path, 1 << 19, 2000).ok())
             .unwrap_or_default();
+        self.log_content = text_editor::Content::with_text(&koko_core::logs::prettify(&raw));
     }
 
     fn reload_worlds(&mut self) {
@@ -764,6 +783,19 @@ impl App {
             Msg::LogSelect(i) => {
                 self.log_sel = Some(i);
                 self.load_selected_log();
+            }
+            Msg::LogEdit(action) => {
+                // read-only: selection and scrolling are performed, edits dropped
+                if !matches!(action, text_editor::Action::Edit(_)) {
+                    self.log_content.perform(action);
+                }
+            }
+            Msg::LogCopy => {
+                return iced::clipboard::write(self.log_content.text());
+            }
+            Msg::LogCopyLive => {
+                let pretty = koko_core::logs::prettify(&self.log.join("\n"));
+                return iced::clipboard::write(pretty);
             }
             Msg::BackupWorld(name) => {
                 if let Some(i) = self.current() {
@@ -2772,23 +2804,38 @@ impl App {
                 .on_press(Msg::LogSelect(i)),
             );
         }
-        let body = text(self.log_text.as_str())
+        let body = text_editor(&self.log_content)
+            .font(iced::Font::MONOSPACE)
             .size(design::TEXT_SM)
-            .color(p.ink2)
-            .font(iced::Font::MONOSPACE);
-        let mut right = column![btn(p, "refresh", Kind::Quiet, Some(Msg::LogsRefresh))]
-            .spacing(design::SPACE_2);
+            .height(Length::Fixed(420.0))
+            .on_action(Msg::LogEdit);
+        let mut right = column![row![
+            label(p, "logs").width(Fill),
+            btn(p, "copy", Kind::Quiet, Some(Msg::LogCopy)),
+            btn(p, "refresh", Kind::Quiet, Some(Msg::LogsRefresh)),
+        ]
+        .spacing(design::SPACE_2)
+        .align_y(iced::Center),]
+        .spacing(design::SPACE_2);
         if self.running && !self.log.is_empty() {
-            let tail: String = self
-                .log
-                .iter()
-                .rev()
-                .take(200)
-                .rev()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("\n");
-            right = right.push(label(p, "live (game is running)"));
+            let tail = koko_core::logs::prettify(
+                &self
+                    .log
+                    .iter()
+                    .rev()
+                    .take(200)
+                    .rev()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+            right = right.push(
+                row![
+                    label(p, "live (game is running)").width(Fill),
+                    btn(p, "copy", Kind::Quiet, Some(Msg::LogCopyLive)),
+                ]
+                .align_y(iced::Center),
+            );
             right = right.push(
                 container(
                     scrollable(
@@ -2808,7 +2855,7 @@ impl App {
             right = right.push(label(p, "no logs yet. Play the instance once."));
         } else {
             right = right.push(
-                container(scrollable(body).height(420).width(Fill))
+                container(body)
                     .padding(design::SPACE_2)
                     .style(move |_| panel(p)),
             );
