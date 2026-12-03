@@ -15,7 +15,7 @@ koko-launch = { path = "../koko-launch" }
 koko-download = { path = "../koko-download" }
 koko-platform = { path = "../koko-platform" }
 # tiny-skia is the CPU renderer. It keeps idle memory low and runs without a GPU.
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "crisp", "svg", "advanced"] }
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "crisp", "svg", "advanced", "image"] }
 tokio = { version = "1", default-features = false, features = ["sync", "macros", "rt"] }
 
 [features]

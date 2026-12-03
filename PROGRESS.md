@@ -100,3 +100,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Core: koko_core::logs (list_logs, read_log_tail) with a unit test. Workspace tests pass (59), clippy clean.
 - Tested in the UI under Xvfb with two synthetic log files: latest.log tail shown, selecting the older log switches content. Real screenshots captured.
 - Status: tested.
+
+## 2026-12-03 ~01:52 UTC - screenshot thumbnails (tested)
+- Worlds tab now shows real thumbnails (up to 12, 192px wide, filename beside) instead of a plain filename list. Handles are created once when the worlds list reloads. Remaining screenshots show an "and N more" line.
+- Adds iced "image" feature to koko-ui.
+- Tested in the UI under Xvfb with two synthetic PNG screenshots. Real screenshot captured.
+- Status: tested.

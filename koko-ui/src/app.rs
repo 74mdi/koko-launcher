@@ -150,6 +150,7 @@ struct App {
     updates: Vec<koko_core::modupdate::Update>,
     worlds: Vec<koko_core::worlds::World>,
     shots: Vec<koko_core::worlds::Screenshot>,
+    shot_handles: Vec<iced::widget::image::Handle>,
     logs: Vec<koko_core::logs::LogFile>,
     log_sel: Option<usize>,
     log_text: String,
@@ -218,6 +219,7 @@ impl App {
             updates: Vec::new(),
             worlds: Vec::new(),
             shots: Vec::new(),
+            shot_handles: Vec::new(),
             logs: Vec::new(),
             log_sel: None,
             log_text: String::new(),
@@ -271,6 +273,11 @@ impl App {
         });
         if let Some((w, s)) = found {
             self.worlds = w;
+            self.shot_handles = s
+                .iter()
+                .take(12)
+                .map(|x| iced::widget::image::Handle::from_path(&x.path))
+                .collect();
             self.shots = s;
         }
     }
@@ -1095,14 +1102,25 @@ impl App {
                 .align_y(iced::Center),
             );
         }
-        let mut shots = Column::new().spacing(2);
-        for s in self.shots.iter().take(30) {
+        let mut shots = Column::new().spacing(design::SPACE_2);
+        for (h, s) in self.shot_handles.iter().zip(self.shots.iter()) {
             let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned());
             shots = shots.push(
-                text(name.unwrap_or_default())
-                    .size(design::TEXT_SM)
-                    .color(p.ink2),
+                row![
+                    iced::widget::image(h.clone()).width(192),
+                    text(name.unwrap_or_default())
+                        .size(design::TEXT_SM)
+                        .color(p.ink2),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
             );
+        }
+        if self.shots.len() > self.shot_handles.len() {
+            shots = shots.push(label(
+                p,
+                format!("and {} more", self.shots.len() - self.shot_handles.len()),
+            ));
         }
         let mut c = column![
             label(p, format!("worlds ({})", self.worlds.len())),
