@@ -4,9 +4,10 @@
 use futures_util::{stream, StreamExt};
 use sha1::{Digest, Sha1};
 use sha2::{Sha256, Sha512};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -81,8 +82,90 @@ pub struct Progress {
 
 pub type OnProgress = Arc<dyn Fn(Progress) + Send + Sync>;
 
+/// Remembers files that were already hashed and found good, keyed by size and modified time.
+/// A file that still has the same size and mtime is trusted without hashing it again.
+/// Stored as tab-separated lines: path, size, mtime in nanoseconds, expected hash.
+#[derive(Default)]
+struct Verified {
+    path: PathBuf,
+    map: Mutex<HashMap<String, String>>,
+    dirty: AtomicBool,
+}
+
+impl Verified {
+    fn load(path: &Path) -> Verified {
+        let mut map = HashMap::new();
+        if let Ok(text) = std::fs::read_to_string(path) {
+            for line in text.lines() {
+                if let Some((k, v)) = line.split_once('\t') {
+                    map.insert(k.to_string(), v.to_string());
+                }
+            }
+        }
+        Verified {
+            path: path.to_path_buf(),
+            map: Mutex::new(map),
+            dirty: AtomicBool::new(false),
+        }
+    }
+
+    fn stamp(meta: &std::fs::Metadata, expected: &str) -> Option<String> {
+        let ns = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
+        Some(format!(
+            "{}\t{ns}\t{}",
+            meta.len(),
+            expected.to_ascii_lowercase()
+        ))
+    }
+
+    fn knows(&self, dest: &Path, meta: &std::fs::Metadata, expected: &str) -> bool {
+        let (Some(want), Ok(map)) = (Self::stamp(meta, expected), self.map.lock()) else {
+            return false;
+        };
+        map.get(&dest.display().to_string()) == Some(&want)
+    }
+
+    fn remember(&self, dest: &Path, expected: &str) {
+        let Ok(meta) = std::fs::metadata(dest) else {
+            return;
+        };
+        let (Some(stamp), Ok(mut map)) = (Self::stamp(&meta, expected), self.map.lock()) else {
+            return;
+        };
+        map.insert(dest.display().to_string(), stamp);
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    fn save(&self) {
+        if !self.dirty.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let Ok(map) = self.map.lock() else { return };
+        let mut text = String::new();
+        for (k, v) in map.iter() {
+            text.push_str(k);
+            text.push('\t');
+            text.push_str(v);
+            text.push('\n');
+        }
+        let tmp = self.path.with_extension("tmp");
+        if let Some(dir) = self.path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &self.path);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Downloader {
+    verified: Option<Arc<Verified>>,
     client: reqwest::Client,
     concurrency: usize,
     attempts: u32,
@@ -98,11 +181,18 @@ impl Downloader {
             .build()
             .map_err(|e| DownloadError::Client(e.to_string()))?;
         Ok(Downloader {
+            verified: None,
             client,
             concurrency: concurrency.clamp(1, 64),
             attempts: 3,
             cancel: CancellationToken::new(),
         })
+    }
+
+    /// Skip re-hashing files that were verified before and have not changed size or mtime.
+    pub fn with_verified_cache(mut self, file: &Path) -> Downloader {
+        self.verified = Some(Arc::new(Verified::load(file)));
+        self
     }
 
     pub fn with_attempts(mut self, n: u32) -> Downloader {
@@ -171,6 +261,7 @@ impl Downloader {
                 }
             })
             .buffer_unordered(self.concurrency);
+        let mut outcome = Ok(());
         while let Some((_job, r)) = results.next().await {
             match r {
                 Ok(()) => {
@@ -179,11 +270,15 @@ impl Downloader {
                 }
                 Err(e) => {
                     self.cancel.cancel();
-                    return Err(e);
+                    outcome = Err(e);
+                    break;
                 }
             }
         }
-        Ok(())
+        if let Some(v) = &self.verified {
+            v.save();
+        }
+        outcome
     }
 
     async fn fetch(
@@ -195,7 +290,18 @@ impl Downloader {
         if let Some(parent) = job.dest.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        if let (Some(v), Some(h), Ok(meta)) =
+            (&self.verified, &job.hash, std::fs::metadata(&job.dest))
+        {
+            if job.size.is_none_or(|s| s == meta.len()) && v.knows(&job.dest, &meta, h.expected()) {
+                bytes.fetch_add(job.size.unwrap_or(0), Ordering::Relaxed);
+                return Ok(());
+            }
+        }
         if verify_file(&job.dest, job.hash.as_ref(), job.size).await? {
+            if let (Some(v), Some(h)) = (&self.verified, &job.hash) {
+                v.remember(&job.dest, h.expected());
+            }
             bytes.fetch_add(job.size.unwrap_or(0), Ordering::Relaxed);
             return Ok(());
         }
@@ -219,6 +325,9 @@ impl Downloader {
                             || (job.hash.is_none() && job.size.is_none())
                         {
                             tokio::fs::rename(&part, &job.dest).await?;
+                            if let (Some(v), Some(h)) = (&self.verified, &job.hash) {
+                                v.remember(&job.dest, h.expected());
+                            }
                             return Ok(());
                         }
                         // Corrupt or truncated: start over, do not resume from bad bytes.

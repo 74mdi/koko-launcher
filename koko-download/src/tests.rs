@@ -185,3 +185,30 @@ async fn cancel_stops_the_run() {
         .unwrap_err();
     assert!(matches!(err, DownloadError::Cancelled));
 }
+
+#[tokio::test]
+async fn verified_cache_survives_restart_and_notices_changed_files() {
+    let b = b"hello".to_vec();
+    let (base, log) = serve(vec![("/b", b.clone())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache/verified.tsv");
+    let dest = dir.path().join("b.txt");
+    let job = || Job::new(format!("{base}/b"), dest.clone()).sha1(sha1_hex(&b));
+
+    let d = Downloader::new(2, "t").unwrap().with_verified_cache(&cache);
+    d.run(vec![job()], None).await.unwrap();
+    assert!(cache.is_file());
+    assert_eq!(log.lock().unwrap().len(), 1);
+
+    // A fresh downloader reads the cache file and does not fetch again.
+    let d = Downloader::new(2, "t").unwrap().with_verified_cache(&cache);
+    d.run(vec![job()], None).await.unwrap();
+    assert_eq!(log.lock().unwrap().len(), 1);
+
+    // Same size, different bytes, newer mtime: must be noticed and fetched again.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&dest, b"HELLO").unwrap();
+    d.run(vec![job()], None).await.unwrap();
+    assert_eq!(log.lock().unwrap().len(), 2);
+    assert_eq!(std::fs::read(&dest).unwrap(), b);
+}

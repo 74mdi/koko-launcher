@@ -77,6 +77,7 @@ struct LoaderVer {
 
 impl Installer {
     pub fn new(layout: Layout, dl: Downloader) -> Installer {
+        let dl = dl.with_verified_cache(&layout.cache().join("verified.tsv"));
         Installer {
             layout,
             dl,
