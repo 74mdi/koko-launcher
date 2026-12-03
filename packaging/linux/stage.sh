@@ -17,3 +17,10 @@ sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" "$here/$id.me
 chmod 644 "$dest$prefix/share/metainfo/$id.metainfo.xml"
 install -Dm644 "$here/../../LICENSE" "$dest$prefix/share/licenses/koko-launcher/LICENSE"
 install -Dm644 "$here/../../NOTICE.md" "$dest$prefix/share/licenses/koko-launcher/NOTICE.md"
+install -Dm644 "$here/../../THIRD-PARTY-NOTICES.md" "$dest$prefix/share/licenses/koko-launcher/THIRD-PARTY-NOTICES.md"
+# The official mcpelauncher build (separate GPLv3 program, see THIRD-PARTY-NOTICES.md).
+if [ -n "${MCPE_DIR:-}" ]; then
+  mkdir -p "$dest$prefix/lib/koko-launcher"
+  rm -rf "$dest$prefix/lib/koko-launcher/mcpelauncher"
+  cp -a "$MCPE_DIR" "$dest$prefix/lib/koko-launcher/mcpelauncher"
+fi

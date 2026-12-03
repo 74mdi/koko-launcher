@@ -32,3 +32,5 @@ sh %{kokodir}/stage.sh %{kokogui} %{kokocli} %{buildroot} /usr %{version}
 /usr/share/metainfo/dev.koko.KokoLauncher.metainfo.xml
 %license /usr/share/licenses/koko-launcher/LICENSE
 %license /usr/share/licenses/koko-launcher/NOTICE.md
+%license /usr/share/licenses/koko-launcher/THIRD-PARTY-NOTICES.md
+/usr/lib/koko-launcher/
