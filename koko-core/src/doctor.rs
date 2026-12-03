@@ -3,6 +3,7 @@
 use crate::{instance::Instance, java, layout::Layout};
 use koko_download::Downloader;
 use std::fs;
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -124,10 +125,100 @@ pub async fn network(dl: &Downloader) -> Check {
     }
 }
 
+/// Free space on the filesystem that holds the data folder.
+pub fn disk_space(layout: &Layout) -> Check {
+    match free_bytes(&layout.root()) {
+        None => check(
+            "disk space",
+            Level::Ok,
+            "free space not measurable here",
+            "",
+        ),
+        Some(b) if b < (512 << 20) => check(
+            "disk space",
+            Level::Fail,
+            format!("{:.1} GiB free", b as f64 / f64::from(1 << 30)),
+            "Almost no room left. Free disk space before playing or downloading.",
+        ),
+        Some(b) if b < (4 << 30) => check(
+            "disk space",
+            Level::Warn,
+            format!("{:.1} GiB free", b as f64 / f64::from(1 << 30)),
+            "Modded instances and Java downloads need a few GiB. Free some space.",
+        ),
+        Some(b) => check(
+            "disk space",
+            Level::Ok,
+            format!("{:.1} GiB free", b as f64 / f64::from(1 << 30)),
+            "",
+        ),
+    }
+}
+
+/// Available bytes on the filesystem holding `p`, from `df -kP`. None where
+/// `df` is missing (Windows) or its output is not what POSIX promises.
+fn free_bytes(p: &Path) -> Option<u64> {
+    let out = std::process::Command::new("df")
+        .args(["-kP"])
+        .arg(p)
+        .output()
+        .ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let kb: u64 = text
+        .lines()
+        .last()?
+        .split_whitespace()
+        .nth(3)?
+        .parse()
+        .ok()?;
+    Some(kb * 1024)
+}
+
+/// Mod jars that do not open as valid zip archives.
+pub fn corrupt_mods(layout: &Layout) -> Check {
+    let mut bad = Vec::new();
+    for r in Instance::list(&layout.instances()) {
+        let Ok(inst) = r else { continue };
+        let Ok(rd) = fs::read_dir(inst.mods_dir()) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let is_jar = p.extension().is_some_and(|x| x == "jar");
+            if !is_jar {
+                continue;
+            }
+            let ok = fs::File::open(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|f| zip::ZipArchive::new(f).map_err(|e| e.to_string()))
+                .is_ok();
+            if !ok {
+                bad.push(format!(
+                    "{}/{}",
+                    inst.config.name,
+                    e.file_name().to_string_lossy()
+                ));
+            }
+        }
+    }
+    if bad.is_empty() {
+        check("mod files", Level::Ok, "all mod jars readable", "")
+    } else {
+        check(
+            "mod files",
+            Level::Warn,
+            format!("corrupt: {}", bad.join(", ")),
+            "Delete the broken jar and install the mod again.",
+        )
+    }
+}
+
 pub async fn run_all(layout: &Layout, dl: &Downloader) -> Vec<Check> {
     vec![
         data_dir(layout),
+        disk_space(layout),
         instances(layout),
+        corrupt_mods(layout),
         java_installs(layout).await,
         network(dl).await,
     ]
@@ -143,6 +234,34 @@ mod tests {
         let c = data_dir(&Layout::new(t.path().to_path_buf()));
         assert_eq!(c.level, Level::Ok);
         assert!(!t.path().join(".koko-write-test").exists());
+    }
+
+    #[test]
+    fn disk_space_reports_on_a_real_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let c = disk_space(&Layout::new(t.path().to_path_buf()));
+        assert!(c.detail.contains("GiB") || c.detail.contains("not measurable"));
+    }
+
+    #[test]
+    fn corrupt_mods_flags_a_broken_jar() {
+        use crate::instance::{InstanceConfig, Loader, LoaderKind};
+        let t = tempfile::tempdir().unwrap();
+        let layout = Layout::new(t.path().to_path_buf());
+        let cfg = InstanceConfig::new(
+            "Pack",
+            "1.21.4",
+            Loader {
+                kind: LoaderKind::Fabric,
+                version: "0.16.9".into(),
+            },
+        );
+        let inst = Instance::create(&layout.instances(), cfg).unwrap();
+        fs::create_dir_all(inst.mods_dir()).unwrap();
+        fs::write(inst.mods_dir().join("broken.jar"), b"not a zip").unwrap();
+        let c = corrupt_mods(&layout);
+        assert_eq!(c.level, Level::Warn);
+        assert!(c.detail.contains("broken.jar"));
     }
 
     #[test]

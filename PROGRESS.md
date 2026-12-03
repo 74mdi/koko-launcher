@@ -106,3 +106,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Adds iced "image" feature to koko-ui.
 - Tested in the UI under Xvfb with two synthetic PNG screenshots. Real screenshot captured.
 - Status: tested.
+
+## 2026-12-03 ~01:57 UTC - doctor extras (tested)
+- Two new doctor checks: disk space (free GiB on the data-folder filesystem via df -kP; warn under 4 GiB, fail under 512 MiB) and mod files (flags mod jars that do not open as valid zips, with a fix hint). Both show in the CLI and the settings page doctor.
+- Unit tests for both. Workspace tests pass (61), clippy clean.
+- Tested live: `koko doctor` reports 475.0 GiB free and warns on a planted broken.jar; UI doctor lists both new checks. Real screenshot captured.
+- Status: tested.
