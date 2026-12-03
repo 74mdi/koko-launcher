@@ -1028,26 +1028,43 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
         .active_account()
         .ok_or("no account, run `koko login` first")?
         .clone();
-    let store = Keychain;
-    let refresh = accounts
-        .refresh_token(&rec.uuid, &store)?
-        .ok_or("the saved sign-in is gone from the keychain, run `koko login` again")?;
-    let auth = Auth::new(&settings.client_id(), dl.clone())?;
-    let tokens = auth.refresh(&refresh).await?;
-    if tokens.refresh_token != refresh {
-        store.set(
-            &format!("refresh-token:{}", rec.uuid),
-            &tokens.refresh_token,
-        )?;
-    }
-    let session = auth.minecraft_session(&tokens.access_token).await?;
-    let account = Account {
-        name: session.name,
-        uuid: session.uuid,
-        access_token: session.access_token.clone(),
-        xuid: session.xuid,
-        client_id: settings.client_id(),
+    let account = if rec.kind == koko_core::accounts::AccountKind::Offline {
+        // No sign-in, no token, no network: the offline uuid the game itself would use.
+        eprintln!(
+            "offline profile {}: online-mode servers and Realms need a Microsoft account",
+            rec.name
+        );
+        Account {
+            name: rec.name.clone(),
+            uuid: rec.uuid.clone(),
+            access_token: "0".to_string(),
+            xuid: String::new(),
+            client_id: String::new(),
+        }
+    } else {
+        let store = Keychain;
+        let refresh = tokio::task::block_in_place(|| accounts.refresh_token(&rec.uuid, &store))?
+            .ok_or("the saved sign-in is gone from the keychain, run `koko login` again")?;
+        let auth = Auth::new(&settings.client_id(), dl.clone())?;
+        let tokens = auth.refresh(&refresh).await?;
+        if tokens.refresh_token != refresh {
+            tokio::task::block_in_place(|| {
+                store.set(
+                    &format!("refresh-token:{}", rec.uuid),
+                    &tokens.refresh_token,
+                )
+            })?;
+        }
+        let session = auth.minecraft_session(&tokens.access_token).await?;
+        Account {
+            name: session.name,
+            uuid: session.uuid,
+            access_token: session.access_token.clone(),
+            xuid: session.xuid,
+            client_id: settings.client_id(),
+        }
     };
+    let access_token = account.access_token.clone();
     let installer = Installer::new(layout.clone(), dl);
     let last = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let l2 = last.clone();
@@ -1063,7 +1080,7 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
         ready.java.version,
         ready.java.path.display()
     );
-    eprintln!("{}", ready.command.display_redacted(&session.access_token));
+    eprintln!("{}", ready.command.display_redacted(&access_token));
     let started = koko_core::instance::now();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let proc = koko_launch::spawn(&ready.command, &ready.env, tx)?;
