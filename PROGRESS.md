@@ -180,3 +180,5 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Options sync: `koko sync-options <from> <to> [keys...]` copies selected options.txt keys (default: keybinds via key_key.*, resource packs and order, fov, guiScale, renderDistance), preserving everything else and writing options.txt.bak first. Unit tested merge rules; verified live between two instances.
 
 - Instance templates: `koko create NAME --from <instance>` clones an instance's setup (loader, Java, memory, JVM args, hooks) without worlds or mods; --mc/--loader/--loader-version override the template. Verified live. --mc is now optional only with --from.
+
+- docs/improvement-report.md: the final report. Everything labeled tested / unit tested / compile only / not done; deferrals with reasons (components editing, WASM plugins, mod config editor, VM matrix, signing); owner-decision overrides recorded (no offline accounts, English only); blockers and next steps.
