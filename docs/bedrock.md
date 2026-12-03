@@ -21,3 +21,9 @@ Unit tested: build listing, slug, launch arguments, env, wrapper order, missing-
 
 ## Worlds
 `koko bedrock-world list|backup|export|import|duplicate|rename|delete <instance> ...` (`list --json`). An isolated instance's worlds live in `<instance>/minecraft/games/com.mojang/minecraftWorlds`; a shared one uses mcpelauncher's folder. Size and last played come from the files on disk. `.mcworld` files are zips with the world at the top; imports refuse paths that escape the world folder and files without `level.dat`. Rename changes `levelname.txt` only. Scheduled Bedrock backups are NOT done yet (Java worlds have `backup-auto`). Tested with a hand-made world and archive on a real instance folder; not tested with a world the real game wrote.
+
+## Packs
+`koko bedrock-pack list|install|enable|disable|check <instance>`. `install` takes .mcpack, .mcaddon (folders or nested .mcpack) and .zip, sorts each pack into resource, behavior or skin by its manifest, and replaces a pack with the same id. `enable`/`disable <instance> <world> <pack id or name>` edit the world's `world_resource_packs.json` / `world_behavior_packs.json`. `check` lists duplicate pack ids, missing dependencies and worlds that use packs that are not installed (exit code 1 when it finds any). Unit tested and run through the CLI with a hand-made pack. Not tested: a pack the real game loads. Pack ordering inside a world is not managed.
+
+## Controllers
+`koko bedrock-controllers [--json]` reads `/proc/bus/input/devices`, lists pads, says whether `/dev/input/js*` is readable, and prints a fix for each problem (joydev, input group) plus known trouble (PlayStation and Steam Input, Xbox Bluetooth, Nintendo layout). The "mapping check" only proves the game can open the device; button mapping inside the game is not checked. Parsing is unit tested with a sample; no physical pad was available.

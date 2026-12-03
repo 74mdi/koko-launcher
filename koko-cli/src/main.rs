@@ -81,6 +81,39 @@ enum SkinCmd {
 }
 
 #[derive(Subcommand)]
+enum BedrockPackCmd {
+    /// List installed packs.
+    List {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install a .mcpack, .mcaddon or .zip.
+    Install {
+        instance: String,
+        file: std::path::PathBuf,
+    },
+    /// Turn a pack on for a world (pack id or name).
+    Enable {
+        instance: String,
+        world: String,
+        pack: String,
+    },
+    /// Turn a pack off for a world.
+    Disable {
+        instance: String,
+        world: String,
+        pack: String,
+    },
+    /// Report duplicate packs, missing dependencies and worlds that use packs that are not installed.
+    Check {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum BedrockWorldCmd {
     /// List worlds with size and last played.
     List {
@@ -316,6 +349,16 @@ enum Cmd {
     BedrockWorld {
         #[command(subcommand)]
         cmd: BedrockWorldCmd,
+    },
+    /// Detect game controllers and check the game can read them (Linux).
+    BedrockControllers {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Bedrock packs of one instance: list, install, enable, disable, check.
+    BedrockPack {
+        #[command(subcommand)]
+        cmd: BedrockPackCmd,
     },
     /// Manage instances: list, show, duplicate, rename, delete, set, shortcut.
     Instance {
@@ -981,6 +1024,29 @@ async fn run(cli: Cli) -> R<()> {
         Cmd::Accounts => account_cmd(&layout, AccountCmd::List { json: false })?,
         Cmd::Account { cmd } => account_cmd(&layout, cmd)?,
         Cmd::Instance { cmd } => instance_cmd(&layout, cmd)?,
+        Cmd::BedrockControllers { json } => {
+            let pads = koko_core::bedrock_pads::detect();
+            if json {
+                let v: Vec<_> = pads.iter().map(|p| serde_json::json!({"name": p.name, "vendor": p.vendor, "product": p.product, "js": p.js, "event": p.event, "readable": p.readable, "notes": p.notes})).collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if pads.is_empty() {
+                println!("no controller found. Plug one in and run this again");
+            } else {
+                for p in pads {
+                    println!(
+                        "{} ({}:{}) {}",
+                        p.name,
+                        p.vendor,
+                        p.product,
+                        if p.readable { "ready" } else { "NOT ready" }
+                    );
+                    for n in p.notes {
+                        println!("  - {n}");
+                    }
+                }
+            }
+        }
+        Cmd::BedrockPack { cmd } => bedrock_pack_cmd(&layout, cmd)?,
         Cmd::BedrockWorld { cmd } => bedrock_world_cmd(&layout, cmd)?,
         Cmd::Skin { cmd } => skin_cmd(&layout, &settings, cmd).await?,
         Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
@@ -2025,6 +2091,75 @@ fn instance_json(i: &Instance) -> serde_json::Value {
 /// A zero from the command line means "unset", like the options page.
 fn nz(n: u32) -> Option<u32> {
     (n != 0).then_some(n)
+}
+
+fn bedrock_pack_cmd(
+    layout: &Layout,
+    cmd: BedrockPackCmd,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use koko_core::bedrock_packs as bp;
+    let bedrock = |name: &str| -> Result<Instance, Box<dyn std::error::Error>> {
+        let i = find(layout, name)?;
+        if !i.is_bedrock() {
+            return Err("that is a Java instance".into());
+        }
+        Ok(i)
+    };
+    match cmd {
+        BedrockPackCmd::List { instance, json } => {
+            let l = bp::scan(&bedrock(&instance)?);
+            if json {
+                let v: Vec<_> = l
+                    .iter()
+                    .map(|p| serde_json::json!({"name": p.name, "kind": p.kind, "uuid": p.uuid, "version": p.version, "dir": p.dir, "dependencies": p.deps}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if l.is_empty() {
+                println!("no packs installed");
+            } else {
+                for p in l {
+                    println!("{:<9} {:<30} {}", p.kind, p.name, p.uuid);
+                }
+            }
+        }
+        BedrockPackCmd::Install { instance, file } => {
+            for p in bp::install(&bedrock(&instance)?, &file)? {
+                println!("installed {} pack \"{}\" ({})", p.kind, p.name, p.uuid);
+            }
+        }
+        BedrockPackCmd::Enable {
+            instance,
+            world,
+            pack,
+        } => {
+            bp::set_enabled(&bedrock(&instance)?, &world, &pack, true)?;
+            println!("enabled");
+        }
+        BedrockPackCmd::Disable {
+            instance,
+            world,
+            pack,
+        } => {
+            bp::set_enabled(&bedrock(&instance)?, &world, &pack, false)?;
+            println!("disabled");
+        }
+        BedrockPackCmd::Check { instance, json } => {
+            let l = bp::check(&bedrock(&instance)?);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&l)?);
+            } else if l.is_empty() {
+                println!("no problems found");
+            } else {
+                for x in &l {
+                    println!("- {x}");
+                }
+            }
+            if !l.is_empty() {
+                std::process::exit(1);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn bedrock_world_cmd(
