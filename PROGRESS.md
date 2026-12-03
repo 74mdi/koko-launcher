@@ -307,7 +307,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - New: shared content-addressed store (`cache/store/<kind>/<hh>/<hash>`). A verified file is hard-linked in (copied when linking fails). Store entries are re-hashed before use, so a damaged one is dropped and re-downloaded. A manifest hash that is not plain hex is ignored.
 - Unit tested: second instance makes zero requests and shares an inode, damaged entry is not used, hostile hash cannot escape the store.
 - Not tested: against real Mojang/Modrinth servers at scale, Windows hard links (falls back to copy), per-chunk parallel ranges for one big file (not built).
-- Flaky: koko-launch `streams_both_outputs_and_the_exit_code` failed again once in a full workspace run; not reproduced in 100+ isolated loops. Root cause still unknown.
+- The koko-launch process flake is FIXED (see Process fix below).
 
 ## Launch robustness (Phase 1 item 5, part 1)
 - New `koko-core/src/wrappers.rs`: per-instance `tools` (gamemode, mangohud, prime) and `force_x11` (runs the game under `env -u WAYLAND_DISPLAY` on Linux). A missing helper is skipped with a note, never a failed launch. `koko launch-options [INSTANCE] [--tools a,b] [--force-x11 on|off] [--available] [--json]`.
@@ -346,3 +346,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Tested: `identify` against a local mock (known, unknown and error cases, no request for an empty list). By hand: enable/disable round trip, id matching, bad name error. `verify` against live Modrinth with two fake jars correctly said unknown; a real published jar was not tried here.
 - Already existed: dependency-aware install, update with snapshot and undo, loadouts, bisect, duplicate detection, CurseForge add.
 - Not done: GUI bisect, dependency graph view, changelog display for updates, modpack update diffs, client/server side flag.
+
+## Process fix: the flaky test was a real bug
+- Root cause: `spawn` stopped the game when its handle (`GameProcess`) was dropped, because a closed stop channel was treated as a stop request. A caller that dropped the handle got SIGTERM at once; the test dropped it and lost output at random.
+- Fix: only an actual stop message stops the game. Regression test `dropping_the_handle_does_not_kill_the_process` fails without the fix (checked) and passes with it. The old flaky test has passed in every run since.

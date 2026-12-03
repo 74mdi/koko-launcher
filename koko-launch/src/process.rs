@@ -67,8 +67,8 @@ pub fn spawn(
     tokio::spawn(async move {
         let status = tokio::select! {
             s = child.wait() => s.ok(),
-            grace = stop_rx.recv() => {
-                let grace = grace.unwrap_or(Duration::from_secs(10));
+            // A closed channel (the handle was dropped) is not a stop request: the game keeps running.
+            Some(grace) = stop_rx.recv() => {
                 terminate(pid, &mut child).await;
                 match tokio::time::timeout(grace, child.wait()).await {
                     Ok(s) => s.ok(),
@@ -164,11 +164,27 @@ mod tests {
             }),
             "events: {ev:?}"
         );
-        assert!(ev.contains(&Event::Line {
-            stream: Stream::Stderr,
-            text: "err".into()
-        }));
+        assert!(
+            ev.contains(&Event::Line {
+                stream: Stream::Stderr,
+                text: "err".into()
+            }),
+            "events: {ev:?}"
+        );
         assert_eq!(ev.last(), Some(&Event::Exited { code: Some(3) }));
+    }
+
+    #[tokio::test]
+    async fn dropping_the_handle_does_not_kill_the_process() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        // The handle is dropped at once. Before the fix this sent SIGTERM straight away.
+        drop(spawn(&sh("sleep 0.3; echo alive; exit 5"), &HashMap::new(), tx).unwrap());
+        let ev = collect(rx).await;
+        assert!(ev.contains(&Event::Line {
+            stream: Stream::Stdout,
+            text: "alive".into()
+        }));
+        assert_eq!(ev.last(), Some(&Event::Exited { code: Some(5) }));
     }
 
     #[tokio::test]
