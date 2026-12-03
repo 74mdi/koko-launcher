@@ -5,3 +5,11 @@
 `koko mods deps <instance>` (`--json`) checks declared dependencies between enabled mods: a required mod id that is not installed (`missing`), and a mod another enabled mod says it cannot run with (`conflict`). Only Fabric metadata (`depends`, `breaks`) takes part; Forge/NeoForge/Quilt jars do not declare this in a way Koko reads yet, and `minecraft`, `java`, `fabricloader` and `quilt_loader` are always treated as provided. Disabled jars are skipped.
 
 Tested: unit tests with fixture jars (side parsing, missing and conflict detection), plus a real CLI run against a fixture instance with two Fabric jars showing the side flag, one conflict and one missing dependency in text and JSON. Not done: dependency graph view, bisect in the GUI, Forge/NeoForge side and dependency metadata.
+
+## Multi install, live search, icons
+
+`koko mods add <instance> <project...>` installs several mods at once. Required libraries come from each version's declared Modrinth dependencies and are downloaded with it; a file already in the folder is reported as "already there" instead of downloaded again. Tested live against Modrinth: `mods add demo sodium lithium` then `mods add demo modmenu sodium` pulled fabric-api and placeholder-api as required libraries and skipped the existing sodium jar.
+
+In the GUI the browse search (mods, modpacks, shaders) searches as you type after a 350 ms debounce; Enter is not needed. Tested live: typed "fabulously" in the new-instance modpack path and results with icons appeared without Enter.
+
+Installed mods load off the UI thread now; a big mods folder no longer freezes the window (a "loading mods..." label shows meanwhile). Not done: icons inside the installed list, select mode for bulk actions.

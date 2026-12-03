@@ -482,3 +482,13 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 3 Java 7 (part): mod side flag and dependency check
 - ModMeta now carries side (Fabric `environment`: client/server/both) plus depends and breaks. `koko mods list` shows `(client)`/`(server)` and --json gains `side`. New `koko mods deps <instance> [--json]`: missing required deps and declared conflicts among enabled mods (docs/mods.md). Unit tested with fixture jars; CLI run for real on a fixture instance (side flag, one conflict, one missing dep, JSON verified). Not done: dependency graph view, GUI bisect, Forge/NeoForge metadata for side/deps.
+
+## GUI batch: live search, new-instance paths, launch visibility, logs, lag fix (tested)
+- Bug fix: clicking an instance while the new-instance form was open did nothing (Pick never cleared `creating`). Fixed and verified in Xvfb: + then clicking demo returns to its play tab.
+- New-instance view redesigned into three real paths: blank (existing form), modpack (live Modrinth search, install creates the instance), import (.mrpack, CurseForge zip, Prism/MultiMC folder via the same core code as `koko import`). Verified in Xvfb (screenshots /downloads/shots/g3, g5, g9).
+- Browse search is live as you type (350 ms debounce, stale ticks dropped). Verified: "fabulously" results with icons, no Enter (g9).
+- Modpack install runs through the launch task bar (progress, pause/resume, cancel). Verified end to end: Adrenaline pack installed from the GUI, instance created and selected (g11/g13). Mid-install bar not captured (pack too fast).
+- Launch shows what it is doing: stage lines (signing in / account ready / checking files / all files ready, starting) go into the play-tab log immediately; "downloads finished, the game is starting" desktop notification when notifications are on. Not yet re-verified in a full GUI launch.
+- Logs tab auto-refreshes every 2 s and shows a live tail panel while the game runs. Logs tab renders (g8); live panel not yet exercised with a running game.
+- Mod jars are read off the UI thread (Msg::ModsLoaded), fixing the freeze when loading a big mods folder; mods tab shows "loading mods..." meanwhile. Verified: installed (5) appears after async load (g7).
+- `koko mods add` takes several projects and pulls required libraries (verified live: fabric-api + placeholder-api for modmenu, dedupe on re-add).

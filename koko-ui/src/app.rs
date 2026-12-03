@@ -150,6 +150,9 @@ enum Msg {
     ToggleTheme,
     Versions(Result<Vec<String>, String>),
     NewToggle,
+    NewModeSet(NewMode),
+    ImportPathInput(String),
+    ImportPathRun,
     NewName(String),
     NewEdition(bool),
     NewVersion(String),
@@ -177,6 +180,7 @@ enum Msg {
     SignOut,
     ModToggle(usize),
     ModsRefresh,
+    ModsLoaded(Vec<koko_core::mods::LocalMod>),
     BackupWorld(String),
     LogsRefresh,
     LogSelect(usize),
@@ -189,6 +193,7 @@ enum Msg {
     UpdatesApplied(Result<String, String>),
     UndoMods,
     SearchInput(String),
+    SearchTick(u64),
     SearchRun,
     SearchDone(Result<Vec<Hit>, String>),
     IconsDone(Vec<(String, Vec<u8>)>),
@@ -261,6 +266,14 @@ impl BrowseKind {
     const ALL: [BrowseKind; 3] = [BrowseKind::Mods, BrowseKind::Modpacks, BrowseKind::Shaders];
 }
 
+/// Which creation path the new-instance view shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NewMode {
+    Blank,
+    Modpack,
+    Import,
+}
+
 /// The open project page in the mods tab: the hit plus its readme body once loaded.
 struct ModDetail {
     hit: Hit,
@@ -303,6 +316,10 @@ struct App {
     mods: Vec<LocalMod>,
     query: String,
     browse_kind: BrowseKind,
+    search_seq: u64,
+    new_mode: NewMode,
+    import_path: String,
+    mods_loading: bool,
     hits: Vec<Hit>,
     icons: HashMap<String, iced::widget::image::Handle>,
     detail: Option<ModDetail>,
@@ -436,6 +453,10 @@ impl App {
             mods: Vec::new(),
             query: String::new(),
             browse_kind: BrowseKind::Mods,
+            search_seq: 0,
+            new_mode: NewMode::Blank,
+            import_path: String::new(),
+            mods_loading: false,
             hits: Vec::new(),
             icons: HashMap::new(),
             detail: None,
@@ -460,9 +481,9 @@ impl App {
             palette_query: String::new(),
             palette_sel: 0,
         };
-        app.sync_selection();
+        let extra = app.sync_selection();
         app.refresh_inst_icons();
-        (app, task)
+        (app, Task::batch([task, extra]))
     }
 
     fn theme(&self) -> iced::Theme {
@@ -564,27 +585,33 @@ impl App {
     }
 
     /// Reload what depends on the selected instance.
-    fn sync_selection(&mut self) {
+    /// Sync UI fields to the selected instance. Mod jars are read off the UI
+    /// thread (a big mods folder used to freeze the window); Msg::ModsLoaded applies them.
+    fn sync_selection(&mut self) -> Task<Msg> {
         let info = self.current().map(|i| {
             (
-                koko_core::mods::list(&i.mods_dir()),
+                i.mods_dir(),
                 i.config
                     .max_mem_mb
                     .unwrap_or(self.settings.default_max_mem_mb),
                 i.config.jvm_args.join(" "),
             )
         });
+        self.hits.clear();
         match info {
-            Some((mods, mem, args)) => {
-                self.mods = mods;
+            Some((dir, mem, args)) => {
                 self.max_mem = mem.to_string();
                 self.jvm_args = args;
                 self.load_bedrock_fields();
                 self.java_choice = self.current_java_choice();
+                self.mods_loading = true;
+                Task::perform(async move { koko_core::mods::list(&dir) }, Msg::ModsLoaded)
             }
-            None => self.mods.clear(),
+            None => {
+                self.mods.clear();
+                Task::none()
+            }
         }
-        self.hits.clear();
     }
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
@@ -682,8 +709,9 @@ impl App {
                 self.selected = Some(i);
                 self.page = Page::Instances;
                 self.tab = Tab::Play;
+                self.creating = false;
                 self.note = None;
-                self.sync_selection();
+                return self.sync_selection();
             }
             Msg::Tab(t) => {
                 self.tab = t;
@@ -759,6 +787,53 @@ impl App {
                 self.creating = !self.creating;
                 self.page = Page::Instances;
             }
+            Msg::NewModeSet(m) => {
+                self.new_mode = m;
+                self.detail = None;
+                if m == NewMode::Modpack {
+                    self.browse_kind = BrowseKind::Modpacks;
+                }
+            }
+            Msg::ImportPathInput(s) => self.import_path = s,
+            Msg::ImportPathRun => {
+                let path = std::path::PathBuf::from(self.import_path.trim().trim_matches('"'));
+                if path.as_os_str().is_empty() || self.busy {
+                    return Task::none();
+                }
+                self.busy = true;
+                self.note = None;
+                let (root, s) = (self.layout.instances(), self.settings.clone());
+                return Task::perform(
+                    async move {
+                        let dl = service::downloader(&s).map_err(|e| e.to_string())?;
+                        let inst = if koko_core::mrpack::is_curseforge_pack(&path) {
+                            let cf = koko_core::curseforge::CurseForge::new(
+                                dl.clone(),
+                                &s.curseforge_key(),
+                            )
+                            .map_err(|e| e.to_string())?;
+                            cf.import_pack(&path, &root, None)
+                                .await
+                                .map_err(|e| e.to_string())?
+                        } else if path.extension().is_some_and(|e| e == "mrpack") {
+                            koko_core::mrpack::import(&path, &root, &dl, None)
+                                .await
+                                .map_err(|e| e.to_string())?
+                        } else {
+                            let groups = path.parent().map(|p| p.join("instgroups.json"));
+                            koko_core::prism::import(&path, &root, groups.as_deref())
+                                .map_err(|e| e.to_string())?
+                        };
+                        Ok(vec![format!(
+                            "{} ({} {})",
+                            inst.config.name,
+                            inst.config.mc_version,
+                            inst.config.loader.kind.label()
+                        )])
+                    },
+                    Msg::Installed,
+                );
+            }
             Msg::NewName(s) => self.new_name = s,
             Msg::NewEdition(b) => self.new_bedrock = b,
             Msg::NewVersion(v) => self.new_version = Some(v),
@@ -818,7 +893,7 @@ impl App {
                         self.new_bedrock = false;
                         self.new_name.clear();
                         self.note = None;
-                        self.sync_selection();
+                        return self.sync_selection();
                     }
                     Err(e) => self.note = Some(e),
                 }
@@ -834,7 +909,7 @@ impl App {
                             } else {
                                 Some(0)
                             };
-                            self.sync_selection();
+                            return self.sync_selection();
                         }
                         Err(e) => self.note = Some(e.to_string()),
                     }
@@ -1090,10 +1165,32 @@ impl App {
                         self.note = Some(e.to_string());
                     }
                 }
-                self.sync_selection();
+                return self.sync_selection();
             }
-            Msg::ModsRefresh => self.sync_selection(),
-            Msg::SearchInput(s) => self.query = s,
+            Msg::ModsRefresh => return self.sync_selection(),
+            Msg::ModsLoaded(mods) => {
+                self.mods = mods;
+                self.mods_loading = false;
+            }
+            Msg::SearchInput(s) => {
+                self.query = s;
+                self.search_seq += 1;
+                let seq = self.search_seq;
+                if self.query.trim().is_empty() {
+                    self.hits.clear();
+                    self.detail = None;
+                    return Task::none();
+                }
+                return Task::perform(
+                    async move { tokio::time::sleep(std::time::Duration::from_millis(350)).await },
+                    move |_| Msg::SearchTick(seq),
+                );
+            }
+            Msg::SearchTick(seq) => {
+                if seq == self.search_seq && !self.query.trim().is_empty() {
+                    return self.search();
+                }
+            }
             Msg::SearchRun => return self.search(),
             Msg::SearchDone(r) => {
                 self.busy = false;
@@ -1199,7 +1296,7 @@ impl App {
                     Ok(m) => m,
                     Err(e) => e,
                 });
-                self.sync_selection();
+                return self.sync_selection();
             }
             Msg::UndoMods => {
                 if let Some(i) = self.current() {
@@ -1211,20 +1308,21 @@ impl App {
                         None => "no snapshot to restore".into(),
                     });
                     self.updates.clear();
-                    self.sync_selection();
+                    return self.sync_selection();
                 }
             }
             Msg::Installed(r) => {
                 self.busy = false;
+                self.task = None;
+                self.progress = None;
                 match r {
                     Ok(names) => self.note = Some(format!("installed {}", names.join(", "))),
                     Err(e) => self.note = Some(e),
                 }
-                if self.browse_kind == BrowseKind::Modpacks {
-                    self.instances = load_instances(&self.layout);
-                    self.refresh_inst_icons();
-                }
-                self.sync_selection();
+                self.instances = load_instances(&self.layout);
+                self.refresh_inst_icons();
+                self.creating = false;
+                return self.sync_selection();
             }
             Msg::MaxMem(s) => self.max_mem = s,
             Msg::JvmArgs(s) => self.jvm_args = s,
@@ -1279,6 +1377,15 @@ impl App {
             }
             Msg::GameStarted => {
                 self.task = None;
+                if self.settings.notifications {
+                    let name = self
+                        .current()
+                        .map_or("Minecraft".to_string(), |i| i.config.name.clone());
+                    koko_core::notify::send(
+                        "Koko Launcher",
+                        &format!("{name}: downloads finished, the game is starting"),
+                    );
+                }
                 return match self.settings.on_game_launch.as_str() {
                     "minimize" => {
                         self.minimized_for_game = true;
@@ -1457,22 +1564,33 @@ impl App {
     }
 
     fn search(&mut self) -> Task<Msg> {
-        let Some(i) = self.current() else {
+        let kind = self.browse_kind;
+        let cur = self.current();
+        if cur.is_none() && kind != BrowseKind::Modpacks {
             return Task::none();
+        }
+        let (mc, loader) = match cur {
+            Some(i) => (Some(i.config.mc_version.clone()), i.config.loader.kind),
+            None => (None, LoaderKind::Vanilla),
         };
-        let (mc, loader) = (i.config.mc_version.clone(), i.config.loader.kind);
+        // Modpacks are filtered by nothing local: they create their own instance.
+        let (mc, loader) = match kind {
+            BrowseKind::Modpacks => (None, None),
+            BrowseKind::Shaders => (mc, None),
+            BrowseKind::Mods => (
+                mc,
+                (loader != LoaderKind::Vanilla).then(|| loader.modrinth_slug()),
+            ),
+        };
         let q = self.query.clone();
         let s = self.settings.clone();
-        let kind = self.browse_kind;
         self.busy = true;
         Task::perform(
             async move {
                 let dl = service::downloader(&s)?;
                 let pt = kind.project_type();
-                let l = (loader != LoaderKind::Vanilla && kind != BrowseKind::Shaders)
-                    .then(|| loader.modrinth_slug());
                 Modrinth::new(dl)
-                    .search(&q, pt, l.as_deref(), Some(&mc), 0, 20)
+                    .search(&q, pt, loader.as_deref(), mc.as_deref(), 0, 20)
                     .await
                     .map(|r| r.hits)
                     .map_err(|e| e.to_string())
@@ -1567,35 +1685,60 @@ impl App {
             BrowseKind::Modpacks => {
                 let root = self.layout.instances();
                 self.busy = true;
-                Task::perform(
-                    async move {
-                        let dl = service::downloader(&s)?;
-                        let api = Modrinth::new(dl.clone());
-                        let vers = api
-                            .versions(&hit.project_id, None, None)
+                let gate = Arc::new(koko_download::PauseGate::default());
+                let token = koko_download::CancellationToken::new();
+                self.task = Some(TaskCtl {
+                    title: format!("installing {}", hit.title),
+                    gate: gate.clone(),
+                    token: token.clone(),
+                    failed: None,
+                });
+                self.progress = Some((0, 1));
+                let stream = iced::stream::channel(
+                    256,
+                    async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+                        use iced::futures::SinkExt;
+                        let tx = std::sync::Mutex::new(out.clone());
+                        let cb: koko_download::OnProgress =
+                            std::sync::Arc::new(move |p: koko_download::Progress| {
+                                if let Ok(mut t) = tx.lock() {
+                                    let _ = t.try_send(Msg::Progress(p.files_done, p.files_total));
+                                }
+                            });
+                        let r: Result<Vec<String>, String> = async {
+                            let dl = service::downloader(&s)?.with_gate(gate).with_cancel(token);
+                            let api = Modrinth::new(dl.clone());
+                            let vers = api
+                                .versions(&hit.project_id, None, None)
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            let file = vers
+                                .into_iter()
+                                .find(|v| v.version_type == "release")
+                                .and_then(|v| {
+                                    let mut files = v.files.into_iter();
+                                    files.find(|f| f.primary).or_else(|| files.next())
+                                })
+                                .ok_or_else(|| "the pack has no files".to_string())?;
+                            let tmp =
+                                std::env::temp_dir().join(format!("koko-pack-{}.mrpack", hit.slug));
+                            dl.run(
+                                vec![koko_download::Job::new(&file.url, &tmp)],
+                                Some(cb.clone()),
+                            )
                             .await
                             .map_err(|e| e.to_string())?;
-                        let file = vers
-                            .into_iter()
-                            .find(|v| v.version_type == "release")
-                            .and_then(|v| {
-                                let mut files = v.files.into_iter();
-                                files.find(|f| f.primary).or_else(|| files.next())
-                            })
-                            .ok_or_else(|| "the pack has no files".to_string())?;
-                        let tmp =
-                            std::env::temp_dir().join(format!("koko-pack-{}.mrpack", hit.slug));
-                        dl.run(vec![koko_download::Job::new(&file.url, &tmp)], None)
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        let inst = koko_core::mrpack::import(&tmp, &root, &dl, None)
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        let _ = std::fs::remove_file(&tmp);
-                        Ok(vec![format!("{} (new instance)", inst.config.name)])
+                            let inst = koko_core::mrpack::import(&tmp, &root, &dl, Some(cb))
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            let _ = std::fs::remove_file(&tmp);
+                            Ok(vec![format!("{} (new instance)", inst.config.name)])
+                        }
+                        .await;
+                        let _ = out.send(Msg::Installed(r)).await;
                     },
-                    Msg::Installed,
-                )
+                );
+                Task::run(stream, |m| m)
             }
             BrowseKind::Shaders => {
                 let Some(i) = self.current().cloned() else {
@@ -1768,6 +1911,7 @@ impl App {
             256,
             async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
                 use iced::futures::SinkExt;
+                let _ = out.send(Msg::GameLine("signing in...".into())).await;
                 let account = match service::launch_account(&layout, &settings, &Keychain).await {
                     Ok(a) => a,
                     Err(e) => {
@@ -1775,6 +1919,7 @@ impl App {
                         return;
                     }
                 };
+                let _ = out.send(Msg::GameLine("account ready".into())).await;
                 let dl = match service::downloader(&settings) {
                     Ok(d) => d.with_gate(gate).with_cancel(token),
                     Err(e) => {
@@ -1789,6 +1934,11 @@ impl App {
                         let _ = t.try_send(Msg::Progress(p.files_done, p.files_total));
                     }
                 });
+                let _ = out
+                    .send(Msg::GameLine(
+                        "checking game files (any downloads show above)".into(),
+                    ))
+                    .await;
                 let ready =
                     match launcher::prepare(&layout, &installer, &inst, account, None, Some(cb))
                         .await
@@ -1799,6 +1949,9 @@ impl App {
                             return;
                         }
                     };
+                let _ = out
+                    .send(Msg::GameLine("all files ready, starting the game".into()))
+                    .await;
                 let (etx, mut erx) = tokio::sync::mpsc::unbounded_channel();
                 let proc = match koko_launch::spawn(&ready.command, &ready.env, etx) {
                     Ok(p) => p,
@@ -1951,12 +2104,19 @@ const PALETTE_INPUT: &str = "palette-input";
 
 impl App {
     fn subscription(&self) -> iced::Subscription<Msg> {
-        iced::event::listen_with(|event, _status, _window| match event {
+        let keys = iced::event::listen_with(|event, _status, _window| match event {
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 Some(Msg::Key(key, modifiers))
             }
             _ => None,
-        })
+        });
+        if self.page == Page::Instances && self.tab == Tab::Logs && !self.creating {
+            let tick =
+                iced::time::every(std::time::Duration::from_secs(2)).map(|_| Msg::LogsRefresh);
+            iced::Subscription::batch([keys, tick])
+        } else {
+            keys
+        }
     }
 
     /// Every action the palette can run, in the order shown when the query is empty.
@@ -2272,6 +2432,29 @@ impl App {
     }
 
     fn new_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mode_btn = |m: NewMode, name: &'static str| {
+            btn(
+                p,
+                name,
+                if self.new_mode == m {
+                    Kind::Selected
+                } else {
+                    Kind::Quiet
+                },
+                Some(Msg::NewModeSet(m)),
+            )
+        };
+        let modes = row![
+            mode_btn(NewMode::Blank, "blank"),
+            mode_btn(NewMode::Modpack, "modpack"),
+            mode_btn(NewMode::Import, "import"),
+        ]
+        .spacing(design::SPACE_1);
+        match self.new_mode {
+            NewMode::Modpack => return self.new_modpack_view(p, modes),
+            NewMode::Import => return self.new_import_view(p, modes),
+            NewMode::Blank => {}
+        }
         let create = if self.busy || self.new_name.trim().is_empty() {
             None
         } else {
@@ -2279,6 +2462,7 @@ impl App {
         };
         let mut c = column![
             heading(p, "new instance"),
+            modes,
             row![
                 btn(
                     p,
@@ -2328,6 +2512,81 @@ impl App {
             Kind::Primary,
             create,
         ))
+        .max_width(420)
+        .into()
+    }
+
+    /// Modpack path of the new-instance view: live search, install creates the instance.
+    fn new_modpack_view<'a>(
+        &'a self,
+        p: &'static Palette,
+        modes: iced::widget::Row<'a, Msg>,
+    ) -> Element<'a, Msg> {
+        let mut found = Column::new().spacing(2);
+        for h in &self.hits {
+            found = found.push(
+                row![
+                    self.hit_icon(h, 32.0),
+                    column![
+                        text(h.title.as_str()).size(design::TEXT_BASE).color(p.ink),
+                        text(h.description.as_str())
+                            .size(design::TEXT_SM)
+                            .color(p.ink3),
+                    ]
+                    .width(Fill),
+                    btn(p, "details", Kind::Quiet, Some(Msg::ShowDetails(h.clone()))),
+                    btn(
+                        p,
+                        "install",
+                        Kind::Primary,
+                        (!self.busy).then(|| Msg::InstallHit(h.clone())),
+                    ),
+                ]
+                .spacing(design::SPACE_2)
+                .align_y(iced::Center),
+            );
+        }
+        column![
+            heading(p, "new instance"),
+            modes,
+            field(p, "search modrinth modpacks", &self.query, Msg::SearchInput),
+            if self.hits.is_empty() {
+                container(label(p, "type to search; results load as you type"))
+            } else {
+                container(scrollable(found).height(Fill))
+            },
+        ]
+        .spacing(design::SPACE_2)
+        .into()
+    }
+
+    /// Import path of the new-instance view: .mrpack, CurseForge zip or a Prism/MultiMC folder.
+    fn new_import_view<'a>(
+        &'a self,
+        p: &'static Palette,
+        modes: iced::widget::Row<'a, Msg>,
+    ) -> Element<'a, Msg> {
+        column![
+            heading(p, "new instance"),
+            modes,
+            label(p, "path to a .mrpack, a CurseForge pack zip, or a Prism/MultiMC instance folder"),
+            field(
+                p,
+                "/path/to/pack.mrpack or instance folder",
+                &self.import_path,
+                Msg::ImportPathInput,
+            ),
+            btn(
+                p,
+                if self.busy { "importing..." } else { "import" },
+                Kind::Primary,
+                (!self.busy && !self.import_path.trim().is_empty()).then_some(Msg::ImportPathRun),
+            ),
+            text("A CurseForge zip needs the CurseForge API key in settings for files it cannot download. A Prism/MultiMC folder keeps its worlds, mods and settings.")
+                .size(design::TEXT_SM)
+                .color(p.ink3),
+        ]
+        .spacing(design::SPACE_2)
         .max_width(420)
         .into()
     }
@@ -2489,6 +2748,32 @@ impl App {
             .font(iced::Font::MONOSPACE);
         let mut right = column![btn(p, "refresh", Kind::Quiet, Some(Msg::LogsRefresh))]
             .spacing(design::SPACE_2);
+        if self.running && !self.log.is_empty() {
+            let tail: String = self
+                .log
+                .iter()
+                .rev()
+                .take(200)
+                .rev()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n");
+            right = right.push(label(p, "live (game is running)"));
+            right = right.push(
+                container(
+                    scrollable(
+                        text(tail)
+                            .size(design::TEXT_SM)
+                            .color(p.ink2)
+                            .font(iced::Font::MONOSPACE),
+                    )
+                    .height(200)
+                    .width(Fill),
+                )
+                .padding(design::SPACE_2)
+                .style(move |_| panel(p)),
+            );
+        }
         if self.logs.is_empty() {
             right = right.push(label(p, "no logs yet. Play the instance once."));
         } else {
@@ -2851,7 +3136,15 @@ impl App {
         }
         column![
             row![
-                label(p, format!("installed ({})", self.mods.len())).width(Fill),
+                label(
+                    p,
+                    if self.mods_loading {
+                        "loading mods...".to_string()
+                    } else {
+                        format!("installed ({})", self.mods.len())
+                    },
+                )
+                .width(Fill),
                 button(icon(REFRESH, design::SIZE_ICON, p.ink2))
                     .on_press(Msg::ModsRefresh)
                     .style(move |_, st| button_style(p, Kind::Quiet, st)),
