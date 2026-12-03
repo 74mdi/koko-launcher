@@ -49,6 +49,7 @@ enum Tab {
     Play,
     Mods,
     Worlds,
+    Logs,
     Options,
 }
 
@@ -98,6 +99,8 @@ enum Msg {
     ModToggle(usize),
     ModsRefresh,
     BackupWorld(String),
+    LogsRefresh,
+    LogSelect(usize),
     CheckUpdates,
     UpdatesFound(Result<Vec<koko_core::modupdate::Update>, String>),
     ApplyUpdates,
@@ -147,6 +150,9 @@ struct App {
     updates: Vec<koko_core::modupdate::Update>,
     worlds: Vec<koko_core::worlds::World>,
     shots: Vec<koko_core::worlds::Screenshot>,
+    logs: Vec<koko_core::logs::LogFile>,
+    log_sel: Option<usize>,
+    log_text: String,
     busy: bool,
     // options
     max_mem: String,
@@ -212,6 +218,9 @@ impl App {
             updates: Vec::new(),
             worlds: Vec::new(),
             shots: Vec::new(),
+            logs: Vec::new(),
+            log_sel: None,
+            log_text: String::new(),
             busy: false,
             jvm_args: String::new(),
             note: None,
@@ -233,6 +242,24 @@ impl App {
                 danger: c.danger,
             },
         )
+    }
+
+    fn reload_logs(&mut self) {
+        self.logs = self
+            .current()
+            .map_or_else(Vec::new, koko_core::logs::list_logs);
+        if self.log_sel.is_none_or(|i| i >= self.logs.len()) {
+            self.log_sel = if self.logs.is_empty() { None } else { Some(0) };
+        }
+        self.load_selected_log();
+    }
+
+    fn load_selected_log(&mut self) {
+        self.log_text = self
+            .log_sel
+            .and_then(|i| self.logs.get(i))
+            .and_then(|l| koko_core::logs::read_log_tail(&l.path, 1 << 18, 500).ok())
+            .unwrap_or_default();
     }
 
     fn reload_worlds(&mut self) {
@@ -289,6 +316,14 @@ impl App {
                 if t == Tab::Worlds {
                     self.reload_worlds();
                 }
+                if t == Tab::Logs {
+                    self.reload_logs();
+                }
+            }
+            Msg::LogsRefresh => self.reload_logs(),
+            Msg::LogSelect(i) => {
+                self.log_sel = Some(i);
+                self.load_selected_log();
             }
             Msg::BackupWorld(name) => {
                 if let Some(i) = self.current() {
@@ -891,6 +926,7 @@ impl App {
             self.tab_btn(p, "play", Tab::Play),
             self.tab_btn(p, "mods", Tab::Mods),
             self.tab_btn(p, "worlds", Tab::Worlds),
+            self.tab_btn(p, "logs", Tab::Logs),
             self.tab_btn(p, "options", Tab::Options),
         ]
         .spacing(design::SPACE_1);
@@ -898,6 +934,7 @@ impl App {
             Tab::Play => self.play_view(p, inst),
             Tab::Mods => self.mods_view(p, inst),
             Tab::Worlds => self.worlds_view(p),
+            Tab::Logs => self.logs_view(p),
             Tab::Options => self.options_view(p),
         };
         column![
@@ -989,6 +1026,50 @@ impl App {
                 .style(move |_| panel(p)),
         )
         .into()
+    }
+
+    fn logs_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut files = Column::new().spacing(2);
+        for (i, l) in self.logs.iter().enumerate() {
+            let name = if self.log_sel == Some(i) {
+                text(l.name.as_str()).size(design::TEXT_SM).color(p.ink)
+            } else {
+                text(l.name.as_str()).size(design::TEXT_SM).color(p.ink3)
+            };
+            files = files.push(
+                button(
+                    row![
+                        name.width(Fill),
+                        text(format!("{:.1} KB", l.size_bytes as f64 / 1e3))
+                            .size(design::TEXT_SM)
+                            .color(p.ink3),
+                    ]
+                    .spacing(design::SPACE_2),
+                )
+                .width(220)
+                .padding([design::SPACE_1, design::SPACE_2])
+                .style(move |_, _| button::Style::default())
+                .on_press(Msg::LogSelect(i)),
+            );
+        }
+        let body = text(self.log_text.as_str())
+            .size(design::TEXT_SM)
+            .color(p.ink2)
+            .font(iced::Font::MONOSPACE);
+        let mut right = column![btn(p, "refresh", Kind::Quiet, Some(Msg::LogsRefresh))]
+            .spacing(design::SPACE_2);
+        if self.logs.is_empty() {
+            right = right.push(label(p, "no logs yet. Play the instance once."));
+        } else {
+            right = right.push(
+                container(scrollable(body).height(420).width(Fill))
+                    .padding(design::SPACE_2)
+                    .style(move |_| panel(p)),
+            );
+        }
+        row![scrollable(files).width(240), right]
+            .spacing(design::SPACE_3)
+            .into()
     }
 
     fn worlds_view(&self, p: &'static Palette) -> Element<'_, Msg> {

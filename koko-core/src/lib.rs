@@ -11,6 +11,7 @@ pub mod instance;
 pub mod java;
 pub mod launcher;
 pub mod layout;
+pub mod logs;
 pub mod modrinth;
 pub mod mods;
 pub mod modupdate;

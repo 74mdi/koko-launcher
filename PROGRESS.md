@@ -94,3 +94,9 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - Mods tab now has check/apply/undo for mod updates: "check for updates" lists pending updates (jar -> jar), "update all" applies them (snapshot taken first), "undo last update" restores the snapshot.
 - Tested live in the UI under Xvfb with a demo Fabric 1.20.1 instance: Sodium 0.5.9 -> 0.5.13 found via Modrinth, applied (jar swapped on disk), undone (0.5.9 restored). Real screenshots captured.
 - Status: tested.
+
+## 2026-12-03 ~01:49 UTC - logs tab (tested)
+- New "logs" tab per instance: lists plain .log files under logs/ (newest first, size shown), shows the tail (last 256 KB / 500 lines) in a monospace scrollable panel, refresh button, per-file selection.
+- Core: koko_core::logs (list_logs, read_log_tail) with a unit test. Workspace tests pass (59), clippy clean.
+- Tested in the UI under Xvfb with two synthetic log files: latest.log tail shown, selecting the older log switches content. Real screenshots captured.
+- Status: tested.
