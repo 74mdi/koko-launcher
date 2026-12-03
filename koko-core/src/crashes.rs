@@ -43,6 +43,26 @@ pub fn analyze(text: &str) -> Vec<Finding> {
             "graphics driver trouble: update the GPU driver; `koko doctor` lists the card and driver",
         ),
         (
+            "native crash (Bedrock)",
+            &["Segmentation fault", "SIGSEGV", "SIGABRT", "Illegal instruction", "SIGILL"],
+            "the Bedrock client crashed in native code: run `koko doctor` (CPU and OpenGL), try `koko instance set <id> --bedrock-gles on`, and make sure the game build matches the client (`koko bedrock-games`)",
+        ),
+        (
+            "game library missing (Bedrock)",
+            &["libminecraftpe.so: cannot open", "libminecraftpe.so: No such file", "Could not load libminecraftpe"],
+            "the game files are missing or incomplete: import your own APK again with `koko bedrock-import`",
+        ),
+        (
+            "audio (Bedrock)",
+            &["FMOD error", "FMOD failed", "Failed to initialize FMOD"],
+            "sound could not start: start PulseAudio/PipeWire, or run `koko instance set <id> --bedrock-no-audio on`",
+        ),
+        (
+            "EGL context (Bedrock)",
+            &["eglCreateContext", "EGL_BAD", "eglInitialize failed"],
+            "OpenGL could not start: update Mesa or the GPU driver, try `--bedrock-gles on` or `--bedrock-gpu offload`",
+        ),
+        (
             "incompatible mods",
             &["Incompatible mod set", "incompatible with", "Conflicting"],
             "two mods disagree: the line names them; disable one (`koko mods bisect` narrows it down)",
@@ -86,6 +106,18 @@ mod tests {
         assert_eq!(
             analyze("net/x has been compiled by a more recent version of the Java Runtime (class file version 65.0)")[0].rule,
             "java too old"
+        );
+    }
+
+    #[test]
+    fn finds_bedrock_causes() {
+        let f =
+            analyze("starting\nSegmentation fault (core dumped)\nFMOD error: output init failed\n");
+        assert!(f.iter().any(|x| x.rule == "native crash (Bedrock)"));
+        assert!(f.iter().any(|x| x.rule == "audio (Bedrock)"));
+        assert_eq!(
+            analyze("eglCreateContext failed")[0].rule,
+            "EGL context (Bedrock)"
         );
     }
 

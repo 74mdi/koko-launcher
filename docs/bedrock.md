@@ -30,3 +30,6 @@ Unit tested: build listing, slug, launch arguments, env, wrapper order, missing-
 
 ## Doctor
 `koko doctor` adds Bedrock checks on Linux when the client is set up or a Bedrock instance exists: CPU features, OpenGL / OpenGL ES version (needs `glxinfo` or `eglinfo`), glibc, libraries the client links to (`ldd`, run with the client's own lib folder), and a PulseAudio or PipeWire socket. Every warning or failure prints a fix. NOT checked: the APK build against the client version, because the extracted game has no readable version. Parsers are unit tested; the checks ran for real on the sandbox (no GPU or sound server there, so those two warned).
+
+## Logs and crash analysis
+The client's output goes to `<instance>/minecraft/logs/latest.log` (the old one is kept as `<time>.log`), so `koko logs`, `koko logs-share`, the GUI log viewer and `koko analyze <instance>` work for Bedrock exactly as for Java. The analyzer has Bedrock rules for native crashes (SIGSEGV, SIGILL), a missing `libminecraftpe.so`, FMOD audio errors and EGL context errors. Unit tested with synthetic text, and capture was tested with a stand-in program. The rule strings are from what mcpelauncher is known to print and were NOT checked against logs from a real crashed game.

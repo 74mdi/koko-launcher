@@ -426,3 +426,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Phase 3 Bedrock 7: doctor
 - `koko doctor` Bedrock checks (cpu, gl, glibc, libs, audio) with fixes. Ran for real in the sandbox. APK-vs-client version check NOT done.
+
+## Phase 3 Bedrock 8: log capture and crash analyzer
+- `spawn_logged` for CLI and GUI launches; shared viewer and analyzer; new Bedrock rules. Unit tested (stand-in client on unix). Rules not verified against real Bedrock crash logs.

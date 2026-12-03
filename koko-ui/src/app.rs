@@ -1516,7 +1516,7 @@ impl App {
                     let label = b.label();
                     match koko_core::bedrock::launch_command(&b, &self.layout.root, &inst) {
                         Err(e) => self.note = Some(e),
-                        Ok((mut cmd, build)) => match cmd.spawn() {
+                        Ok((cmd, build)) => match koko_core::bedrock::spawn_logged(cmd, &inst) {
                             Ok(_child) => {
                                 self.log.push(format!(
                                     "started {label} with game build {}, straight into the game",

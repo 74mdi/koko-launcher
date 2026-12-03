@@ -1849,7 +1849,7 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
                 b
             }
         };
-        let (mut cmd, build) = koko_core::bedrock::launch_command(&b, &layout.root, &inst)?;
+        let (cmd, build) = koko_core::bedrock::launch_command(&b, &layout.root, &inst)?;
         println!(
             "starting {} with game build {} ({})",
             b.label(),
@@ -1857,7 +1857,8 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
             build.label
         );
         let started = koko_core::instance::now();
-        let mut child = cmd.spawn()?;
+        let mut child = koko_core::bedrock::spawn_logged(cmd, &inst)?;
+        println!("log: {}", inst.game_dir().join("logs/latest.log").display());
         child.wait()?;
         let _ = inst.record_played(started, koko_core::instance::now());
         return Ok(());

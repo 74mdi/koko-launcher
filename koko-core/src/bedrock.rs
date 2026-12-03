@@ -362,6 +362,34 @@ pub fn launch_command(
     Ok((with_wrapper(cmd, &inst.config.wrapper), build))
 }
 
+/// Start the client with stdout and stderr going to `<game dir>/logs/latest.log`, so
+/// `koko logs`, the log viewer and the crash analyzer work for Bedrock like they do for Java.
+/// The previous latest.log is kept as `<time>.log`. The first line records the command.
+pub fn spawn_logged(
+    mut cmd: Command,
+    inst: &crate::instance::Instance,
+) -> std::io::Result<std::process::Child> {
+    use std::io::Write;
+    let dir = inst.game_dir().join("logs");
+    std::fs::create_dir_all(&dir)?;
+    let latest = dir.join("latest.log");
+    if latest.is_file() {
+        let _ = std::fs::rename(&latest, dir.join(format!("{}.log", crate::instance::now())));
+    }
+    let mut f = std::fs::File::create(&latest)?;
+    writeln!(
+        f,
+        "[koko] {} {}",
+        cmd.get_program().to_string_lossy(),
+        cmd.get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    )?;
+    cmd.stdout(f.try_clone()?).stderr(f);
+    cmd.spawn()
+}
+
 /// Per-instance launch settings. Only options the headless client really has: window size,
 /// FMOD off, forced GLES. Fullscreen, UI scale and frame rate are in-game settings, not flags.
 pub fn apply_settings(cmd: &mut Command, inst: &crate::instance::Instance) {
@@ -799,6 +827,31 @@ pub fn cpu_features() -> (Vec<&'static str>, bool) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn client_output_is_captured_in_the_instance_log() {
+        use crate::instance::{Instance, InstanceConfig, Loader};
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let g = games_root(d).join("a").join("game");
+        std::fs::create_dir_all(&g).unwrap();
+        std::fs::write(g.join("libminecraftpe.so"), b"x").unwrap();
+        let mut cfg = InstanceConfig::new("b", "", Loader::default());
+        cfg.edition = crate::instance::Edition::Bedrock;
+        cfg.bedrock_isolated = true;
+        let inst = Instance::create(&d.join("inst"), cfg).unwrap();
+        // the client's output lands in logs/latest.log and the old log is kept
+        let be2 = Backend::Native(PathBuf::from("/bin/echo"));
+        let (c, _) = launch_command(&be2, d, &inst).unwrap();
+        spawn_logged(c, &inst).unwrap().wait().unwrap();
+        let (c, _) = launch_command(&be2, d, &inst).unwrap();
+        spawn_logged(c, &inst).unwrap().wait().unwrap();
+        let text = std::fs::read_to_string(inst.game_dir().join("logs/latest.log")).unwrap();
+        assert!(text.starts_with("[koko] /bin/echo -dg"));
+        assert!(text.contains("-dd"), "echo printed its own arguments");
+        assert!(!crate::logs::list_logs(&inst).is_empty());
+    }
+
     #[test]
     fn builds_are_listed_found_and_launched_per_instance() {
         use crate::instance::{Instance, InstanceConfig, Loader, LoaderKind};
