@@ -788,9 +788,9 @@ mod tests {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         assert_eq!(args[0], "-dg");
-        assert!(args[1].ends_with("release-a/game"));
+        assert!(Path::new(&args[1]).ends_with("release-a/game"));
         assert_eq!(args[2], "-dd");
-        assert!(args[3].ends_with("minecraft"));
+        assert!(Path::new(&args[3]).ends_with("minecraft"));
 
         let mut inst2 = inst.clone();
         inst2.config.bedrock_isolated = false;
