@@ -315,6 +315,14 @@ enum Cmd {
     },
     /// Restore a backup by file name. The current world is moved aside, never deleted.
     Restore { instance: String, backup: String },
+    /// Back up every changed world that has no backup newer than --every-hours; for cron or a timer.
+    BackupAuto {
+        instance: String,
+        #[arg(long, default_value_t = 6)]
+        every_hours: u64,
+        #[arg(long, default_value_t = 5)]
+        keep: usize,
+    },
     /// Delete all but the newest N backups of a world.
     BackupPrune {
         instance: String,
@@ -975,6 +983,20 @@ async fn run(cli: Cli) -> R<()> {
             let inst = find(&layout, &instance)?;
             let w = koko_core::worlds::restore_backup(&inst, &backup)?;
             println!("restored {w}. The previous copy, if any, was kept as {w}.before-restore-*");
+        }
+        Cmd::BackupAuto {
+            instance,
+            every_hours,
+            keep,
+        } => {
+            let inst = find(&layout, &instance)?;
+            let made = koko_core::worlds::auto_backup(&inst, every_hours * 3600, keep)?;
+            if made.is_empty() {
+                println!("nothing to back up");
+            }
+            for m in made {
+                println!("saved {}", m.display());
+            }
         }
         Cmd::BackupPrune {
             instance,

@@ -373,3 +373,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - `koko local-server setup|run|list`: resolves and downloads the official server jar (vanilla via Mojang manifest, sha1 checked; Paper via fill.papermc.io, sha256 checked; Fabric via meta.fabricmc.net). Picks or downloads the right Java. The EULA is never accepted for the user: `--accept-eula` after reading it.
 - TESTED FOR REAL on Linux x64: vanilla 1.21.4 setup, run (managed Java 21 downloaded), "Done" in 12 s, `koko ping localhost` returned 1.21.4 0/20. Paper and Fabric 1.21.4 jars downloaded; only vanilla was started. Unit tests only cover kind parsing and EULA handling (no mocked resolver yet).
 - NOT done: scheduled backups, GUI for local servers, Geyser template.
+
+## Phase 2: automatic backups, NBT fuzz
+- `koko backup-auto <inst> --every-hours 6 --keep 5`: backs up each world that changed and has no newer backup than the interval, then prunes. Run it from cron or a systemd user timer. Unit tested. There is no built-in daemon and no GUI toggle yet.
+- New fuzz target `nbt_parse` (9 total): 475k runs in 16 s, no crash, and parse->write->parse is stable.

@@ -242,6 +242,34 @@ pub fn restore_backup(inst: &Instance, backup_file: &str) -> Result<String, Core
     Ok(world)
 }
 
+/// Back up every world whose newest backup is older than `min_age_secs` (or missing), then keep
+/// only the newest `keep` per world. Safe to run from cron or a systemd timer. A world that has
+/// not changed since its last backup is skipped. Returns the backups made.
+pub fn auto_backup(
+    inst: &Instance,
+    min_age_secs: u64,
+    keep: usize,
+) -> Result<Vec<PathBuf>, CoreError> {
+    let now = crate::instance::now();
+    let mut made = Vec::new();
+    for w in list_worlds(inst) {
+        let last = list_backups(inst, Some(&w.folder))
+            .first()
+            .map(|b| b.created);
+        let due = match last {
+            None => true,
+            Some(t) => now.saturating_sub(t) >= min_age_secs && w.modified > t,
+        };
+        if due {
+            made.push(backup_world(inst, &w.folder)?);
+        }
+        if keep > 0 {
+            prune_backups(inst, &w.folder, keep)?;
+        }
+    }
+    Ok(made)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +333,19 @@ mod tests {
         assert_eq!(list_backups(&i, Some("Home")).len(), 3);
         assert_eq!(prune_backups(&i, "Home", 1).unwrap(), 2);
         assert_eq!(list_backups(&i, None).len(), 1);
+    }
+
+    #[test]
+    fn auto_backup_skips_unchanged_and_recent() {
+        let t = tempfile::tempdir().unwrap();
+        let i = inst(t.path());
+        let w = i.game_dir().join("saves/A");
+        fs::create_dir_all(&w).unwrap();
+        fs::write(w.join("level.dat"), b"x").unwrap();
+        assert_eq!(auto_backup(&i, 3600, 3).unwrap().len(), 1);
+        // Just backed up: not due again.
+        assert_eq!(auto_backup(&i, 3600, 3).unwrap().len(), 0);
+        // Old enough but the world never changed after the backup: still skipped.
+        assert_eq!(auto_backup(&i, 0, 3).unwrap().len(), 0);
     }
 }

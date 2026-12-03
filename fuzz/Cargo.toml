@@ -63,3 +63,9 @@ name = "safe_relative"
 path = "fuzz_targets/safe_relative.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "nbt_parse"
+path = "fuzz_targets/nbt_parse.rs"
+test = false
+doc = false
