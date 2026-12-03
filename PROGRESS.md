@@ -416,3 +416,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Phase 3 Bedrock 2 and 3: Java-like Bedrock instances, launch settings
 - Bedrock 2: create, duplicate, rename, group, notes, shortcut run for real on a Bedrock instance; `instance list/set --json` now shows the Bedrock fields.
 - Bedrock 3: `-ww/-wh`, `-df`, `-fes` (checked against `mcpelauncher-client --help`), GPU env, env map, wrapper. Unit tested only. Fullscreen, UI scale and FPS are NOT done: the client has no flags for them. See docs/bedrock.md.
+
+## Phase 3 Bedrock 4: worlds
+- New `koko-core::bedrock_worlds` and `koko bedrock-world ...`. Unit tested (roundtrip, hostile archive, failed import cleans up) and run through the CLI on a hand-made world. Not done: scheduled backups, GUI tab. Not tested: a world written by the real game.

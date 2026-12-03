@@ -18,3 +18,6 @@ Fullscreen, UI scale and frame rate are not client flags, so Koko does not claim
 
 ## Verified
 Unit tested: build listing, slug, launch arguments, env, wrapper order, missing-build message. Duplicate, rename, group, notes and shortcut were run for real on a Bedrock instance. Not tested: importing a real APK or starting the game, because no APK is available to Koko's build machine.
+
+## Worlds
+`koko bedrock-world list|backup|export|import|duplicate|rename|delete <instance> ...` (`list --json`). An isolated instance's worlds live in `<instance>/minecraft/games/com.mojang/minecraftWorlds`; a shared one uses mcpelauncher's folder. Size and last played come from the files on disk. `.mcworld` files are zips with the world at the top; imports refuse paths that escape the world folder and files without `level.dat`. Rename changes `levelname.txt` only. Scheduled Bedrock backups are NOT done yet (Java worlds have `backup-auto`). Tested with a hand-made world and archive on a real instance folder; not tested with a world the real game wrote.

@@ -81,6 +81,44 @@ enum SkinCmd {
 }
 
 #[derive(Subcommand)]
+enum BedrockWorldCmd {
+    /// List worlds with size and last played.
+    List {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Back a world up into the instance's backups/bedrock folder.
+    Backup { instance: String, world: String },
+    /// Write a world as a .mcworld file.
+    Export {
+        instance: String,
+        world: String,
+        out: std::path::PathBuf,
+    },
+    /// Add a .mcworld file as a new world.
+    Import {
+        instance: String,
+        file: std::path::PathBuf,
+    },
+    /// Copy a world.
+    Duplicate { instance: String, world: String },
+    /// Change the name the game shows.
+    Rename {
+        instance: String,
+        world: String,
+        name: String,
+    },
+    /// Delete a world. Needs --yes.
+    Delete {
+        instance: String,
+        world: String,
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
 #[allow(clippy::large_enum_variant)]
 enum InstanceCmd {
     /// List instances. Filter by group or by text in the name, notes or group.
@@ -273,6 +311,11 @@ enum Cmd {
     Skin {
         #[command(subcommand)]
         cmd: SkinCmd,
+    },
+    /// Bedrock worlds of one instance: list, backup, export, import, duplicate, rename, delete.
+    BedrockWorld {
+        #[command(subcommand)]
+        cmd: BedrockWorldCmd,
     },
     /// Manage instances: list, show, duplicate, rename, delete, set, shortcut.
     Instance {
@@ -938,6 +981,7 @@ async fn run(cli: Cli) -> R<()> {
         Cmd::Accounts => account_cmd(&layout, AccountCmd::List { json: false })?,
         Cmd::Account { cmd } => account_cmd(&layout, cmd)?,
         Cmd::Instance { cmd } => instance_cmd(&layout, cmd)?,
+        Cmd::BedrockWorld { cmd } => bedrock_world_cmd(&layout, cmd)?,
         Cmd::Skin { cmd } => skin_cmd(&layout, &settings, cmd).await?,
         Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
         Cmd::LaunchOptions {
@@ -1981,6 +2025,82 @@ fn instance_json(i: &Instance) -> serde_json::Value {
 /// A zero from the command line means "unset", like the options page.
 fn nz(n: u32) -> Option<u32> {
     (n != 0).then_some(n)
+}
+
+fn bedrock_world_cmd(
+    layout: &Layout,
+    cmd: BedrockWorldCmd,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use koko_core::bedrock_worlds as bw;
+    let bedrock = |name: &str| -> Result<Instance, Box<dyn std::error::Error>> {
+        let i = find(layout, name)?;
+        if !i.is_bedrock() {
+            return Err("that is a Java instance; use `koko worlds`".into());
+        }
+        Ok(i)
+    };
+    match cmd {
+        BedrockWorldCmd::List { instance, json } => {
+            let l = bw::list(&bedrock(&instance)?);
+            if json {
+                let v: Vec<_> = l
+                    .iter()
+                    .map(|w| serde_json::json!({"folder": w.folder, "name": w.name, "size_bytes": w.size_bytes, "last_played": w.last_played}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if l.is_empty() {
+                println!("no worlds yet");
+            } else {
+                for w in l {
+                    println!(
+                        "{:<24} {:>8} KiB  {}",
+                        w.folder,
+                        w.size_bytes / 1024,
+                        w.name
+                    );
+                }
+            }
+        }
+        BedrockWorldCmd::Backup { instance, world } => {
+            println!("{}", bw::backup(&bedrock(&instance)?, &world)?.display());
+        }
+        BedrockWorldCmd::Export {
+            instance,
+            world,
+            out,
+        } => {
+            bw::export(&bedrock(&instance)?, &world, &out)?;
+            println!("{}", out.display());
+        }
+        BedrockWorldCmd::Import { instance, file } => {
+            println!("imported as {}", bw::import(&bedrock(&instance)?, &file)?);
+        }
+        BedrockWorldCmd::Duplicate { instance, world } => {
+            println!("copied to {}", bw::duplicate(&bedrock(&instance)?, &world)?);
+        }
+        BedrockWorldCmd::Rename {
+            instance,
+            world,
+            name,
+        } => {
+            bw::rename(&bedrock(&instance)?, &world, &name)?;
+            println!("renamed");
+        }
+        BedrockWorldCmd::Delete {
+            instance,
+            world,
+            yes,
+        } => {
+            if !yes {
+                return Err(
+                    "deleting a world cannot be undone; back it up, then pass --yes".into(),
+                );
+            }
+            bw::delete(&bedrock(&instance)?, &world)?;
+            println!("deleted {world}");
+        }
+    }
+    Ok(())
 }
 
 fn instance_cmd(layout: &Layout, cmd: InstanceCmd) -> Result<(), Box<dyn std::error::Error>> {
