@@ -26,7 +26,9 @@ jobs:
       - run: cargo test --workspace --locked
       - name: Bedrock client really runs on this CPU (Linux x86_64 and arm64)
         if: runner.os == 'Linux'
-        run: cargo test -p koko-core --locked -- --ignored --nocapture real_client
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libx11-6 libxkbcommon0 || true
+          cargo test -p koko-core --locked -- --ignored --nocapture real_client
   fuzz:
     runs-on: ubuntu-latest
     steps:

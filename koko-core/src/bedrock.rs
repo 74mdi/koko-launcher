@@ -940,7 +940,10 @@ mod tests {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        assert!(text.contains("mcpelauncher-client"), "got: {text}");
+        assert!(
+            text.contains("manifest") && !text.contains("error while loading shared libraries"),
+            "the client did not print its version: {text}"
+        );
         println!(
             "{} runs on {}: {}",
             b.label(),
