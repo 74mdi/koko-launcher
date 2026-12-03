@@ -20,6 +20,8 @@ pub enum CrashKind {
     OldOpenGl,
     LoaderTooOld,
     ModuleConflict,
+    LwjglBroken,
+    XDisplayMissing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +71,22 @@ pub fn analyze(log: &str) -> Vec<CrashHint> {
             kind: CrashKind::ModuleConflict,
             title: "A jar in the mods folder is not a real mod".into(),
             advice,
+        });
+    }
+    if has("Could not open X display connection")
+        || (has("org.lwjgl.LWJGLException") && has("display"))
+    {
+        out.push(CrashHint {
+            kind: CrashKind::XDisplayMissing,
+            title: "Old Minecraft could not reach an X display".into(),
+            advice: "Minecraft before 1.13 uses LWJGL2, which only works on X11. On a Wayland session it needs Xwayland. If you run the Flatpak, update it: older builds hid the X11 socket on Wayland sessions, and the fix is to grant X11 access. Outside the Flatpak, make sure Xwayland is running and DISPLAY is set.".into(),
+        });
+    }
+    if has("NoClassDefFoundError: org/lwjgl/") || has("Could not initialize class org.lwjgl") {
+        out.push(CrashHint {
+            kind: CrashKind::LwjglBroken,
+            title: "The graphics library (LWJGL) did not load".into(),
+            advice: "A class the game needs from LWJGL is missing, which means the libraries are corrupt, incomplete, or mismatched with the Java in use. First check the instance's Java (1.16.5 and older want Java 8, 1.17 wants Java 16, 1.18-1.20.4 want Java 17, 1.20.5+ wants Java 21). If the Java is right, delete the org/lwjgl folders under the install's libraries directory and launch again so Koko downloads them fresh.".into(),
         });
     }
     if has("java.lang.OutOfMemoryError")
@@ -253,6 +271,32 @@ mod tests {
         assert!(h.advice.contains("_1._20._1"), "{}", h.advice);
         assert!(h.advice.contains("net.minecraft.data"), "{}", h.advice);
         assert!(h.advice.contains("flerovium"), "{}", h.advice);
+    }
+
+    #[test]
+    fn reads_lwjgl_noclassdef() {
+        // from a real 1.16.5 fabric crash report (exit 255)
+        let log = "Backend library: ~~ERROR~~ NoClassDefFoundError: org/lwjgl/glfw/GLFWErrorCallbackI\n#@!@# Game crashed! Crash report saved to: #@!@# /home/x/crash-reports/crash.txt\n";
+        let hints = analyze(log);
+        let h = hints
+            .iter()
+            .find(|h| h.kind == CrashKind::LwjglBroken)
+            .expect("lwjgl hint");
+        assert!(h.advice.contains("Java 8"), "{}", h.advice);
+        assert!(h.advice.contains("org/lwjgl"), "{}", h.advice);
+    }
+
+    #[test]
+    fn reads_x_display_failure() {
+        // real 1.12.2 forge boot failure on a wayland session without x11 access
+        let log = "[23:52:06] [main/ERROR] Unable to launch\norg.lwjgl.LWJGLException: Could not open X display connection\n\tat org.lwjgl.opengl.Display.create(Display.java:)\n";
+        let hints = analyze(log);
+        let h = hints
+            .iter()
+            .find(|h| h.kind == CrashKind::XDisplayMissing)
+            .expect("x display hint");
+        assert!(h.advice.contains("Xwayland"), "{}", h.advice);
+        assert!(h.advice.contains("Flatpak"), "{}", h.advice);
     }
 
     fn kinds(log: &str) -> Vec<CrashKind> {
