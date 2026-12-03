@@ -42,9 +42,141 @@ pub async fn check(dl: &Downloader, current: &str) -> Result<ReleaseInfo, CoreEr
     Ok(ReleaseInfo { tag, url, newer })
 }
 
+/// Look up the sha256 for `name` in a SHA256SUMS file.
+pub fn find_sha(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|l| {
+        let mut it = l.split_whitespace();
+        let h = it.next()?;
+        let f = it.next()?.trim_start_matches('*');
+        (f == name).then(|| h.to_string())
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn staged_replace(new: &std::path::Path, target: &std::path::Path) -> Result<(), CoreError> {
+    use std::os::unix::fs::PermissionsExt;
+    let staged = target.with_extension("koko-new");
+    std::fs::copy(new, &staged)?;
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::rename(&staged, target)?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn find_file(root: &std::path::Path, name: &str, depth: u8) -> Option<std::path::PathBuf> {
+    if depth == 0 {
+        return None;
+    }
+    for e in std::fs::read_dir(root).ok()?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Some(f) = find_file(&p, name, depth - 1) {
+                return Some(f);
+            }
+        } else if e.file_name() == name {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Download and apply the newest release over the running binaries.
+/// Linux tarball installs only; other platforms get the release page to
+/// download by hand. Verifies the tarball against the release's SHA256SUMS
+/// before touching anything.
+#[cfg(target_os = "linux")]
+pub async fn apply(dl: &Downloader, current: &str) -> Result<String, CoreError> {
+    use koko_download::{Hash, Job};
+    use std::fs;
+
+    let info = check(dl, current).await?;
+    if !info.newer {
+        return Ok(format!("koko {current} is already the latest release"));
+    }
+    let ver = info.tag.trim_start_matches('v');
+    let base = format!(
+        "https://github.com/74mdi/koko-launcher/releases/download/{}",
+        info.tag
+    );
+    let sums = dl
+        .get_text(&format!("{base}/SHA256SUMS"))
+        .await
+        .map_err(|e| CoreError::Invalid(format!("could not fetch SHA256SUMS: {e}")))?;
+    let tarname = format!("koko-launcher-{ver}-linux-x86_64.tar.gz");
+    let want = find_sha(&sums, &tarname)
+        .ok_or_else(|| CoreError::Invalid(format!("{tarname} not in SHA256SUMS")))?;
+
+    let tmp = std::env::temp_dir().join(format!("koko-self-update-{ver}"));
+    fs::create_dir_all(&tmp)?;
+    let tarpath = tmp.join(&tarname);
+    let mut job = Job::new(format!("{base}/{tarname}"), &tarpath);
+    job.hash = Some(Hash::Sha256(want));
+    dl.run(vec![job], None)
+        .await
+        .map_err(|e| CoreError::Invalid(format!("download failed: {e}")))?;
+
+    let root = tmp.join("x");
+    let f = fs::File::open(&tarpath)?;
+    tar::Archive::new(flate2::read::GzDecoder::new(f))
+        .unpack(&root)
+        .map_err(CoreError::Io)?;
+
+    let exe = std::env::current_exe()?;
+    let mut done = Vec::new();
+    for name in ["koko", "koko-launcher"] {
+        let target = if name == "koko" {
+            exe.clone()
+        } else {
+            exe.with_file_name(name)
+        };
+        if !target.exists() {
+            continue;
+        }
+        let new = find_file(&root, name, 4)
+            .ok_or_else(|| CoreError::Invalid(format!("{name} not in the tarball")))?;
+        staged_replace(&new, &target)?;
+        done.push(target.display().to_string());
+    }
+    fs::remove_dir_all(&tmp).ok();
+    if done.is_empty() {
+        return Err(CoreError::Invalid(
+            "found no installed binaries to replace".into(),
+        ));
+    }
+    Ok(format!(
+        "updated to {} ({})",
+        info.tag,
+        done.join(", ")
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn apply(dl: &Downloader, current: &str) -> Result<String, CoreError> {
+    let info = check(dl, current).await?;
+    if info.newer {
+        Err(CoreError::Invalid(format!(
+            "self-update is only automatic on Linux; download {} from {}",
+            info.tag, info.url
+        )))
+    } else {
+        Ok(format!("koko {current} is already the latest release"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sums_lookup() {
+        let sums = "aaa111  koko-launcher-0.1.2-linux-x86_64.tar.gz\nbbb222 *other.deb\n";
+        assert_eq!(
+            find_sha(sums, "koko-launcher-0.1.2-linux-x86_64.tar.gz"),
+            Some("aaa111".to_string())
+        );
+        assert_eq!(find_sha(sums, "other.deb"), Some("bbb222".to_string()));
+        assert_eq!(find_sha(sums, "missing"), None);
+    }
 
     #[test]
     fn version_compare() {

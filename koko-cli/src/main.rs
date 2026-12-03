@@ -62,8 +62,11 @@ enum Cmd {
     },
     /// List the Java installs found on this machine.
     Java,
-    /// Check GitHub for a newer release of Koko Launcher itself.
-    Update,
+    /// Check GitHub for a newer release of Koko Launcher itself. Add --apply to install it (Linux only).
+    Update {
+        #[arg(long)]
+        apply: bool,
+    },
     /// Check a server.
     Ping { address: String },
     /// List the worlds in an instance.
@@ -251,13 +254,21 @@ async fn run(cli: Cli) -> R<()> {
                 add_modrinth(&layout, &settings, &instance, &project).await?
             }
         },
-        Cmd::Update => {
-            let r = koko_core::update::check(&downloader(&settings)?, env!("CARGO_PKG_VERSION"))
-                .await?;
-            if r.newer {
-                println!("new release {} available: {}", r.tag, r.url);
+        Cmd::Update { apply } => {
+            let dl = downloader(&settings)?;
+            // Test hook: pretend to run an older version.
+            let current = std::env::var("KOKO_UPDATE_CURRENT")
+                .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+            if apply {
+                let msg = koko_core::update::apply(&dl, &current).await?;
+                println!("{msg}");
             } else {
-                println!("up to date ({})", env!("CARGO_PKG_VERSION"));
+                let r = koko_core::update::check(&dl, &current).await?;
+                if r.newer {
+                    println!("new release {} available: {}", r.tag, r.url);
+                } else {
+                    println!("up to date ({})", env!("CARGO_PKG_VERSION"));
+                }
             }
         }
         Cmd::Doctor => {
