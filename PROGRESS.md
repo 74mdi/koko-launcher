@@ -382,3 +382,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - `koko completions bash|zsh|fish|elvish|powershell` (clap_complete, reason in Cargo.toml). Run for real: bash, zsh and fish scripts generated. Not tested: sourcing them in each shell.
 - Portable mode: a file named `koko-portable` next to the program keeps all data in `koko-data` beside it, and secrets go to the encrypted file store, never the OS keychain (the keychain is machine-bound). `KOKO_DATA_DIR` still wins. Unit tested, and run for real on Linux (copied binary, doctor reports the portable folder). Windows/macOS portable runs are untested. Tokens in that file are tied to the machine id, so on a new PC you sign in again; offline profiles carry over.
 - Not done: expanded doctor, notifications, tray, Ctrl+K palette, keyboard navigation.
+
+## Phase 2: expanded doctor (first pass)
+- New checks: `display` (Linux: Wayland/XWayland/X11/none, unit tested with injected env) and `account` (none, offline or Microsoft, unreadable file). Run for real on Linux. Not done: keychain probe, GPU driver hints, clock skew.

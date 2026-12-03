@@ -251,12 +251,71 @@ pub async fn run_all(layout: &Layout, dl: &Downloader) -> Vec<Check> {
         data_dir(layout),
         disk_space(layout),
         gpu(),
+        display(),
+        accounts(layout),
         instances(layout),
         corrupt_mods(layout),
         bedrock(layout),
         java_installs(layout).await,
         network(dl).await,
     ]
+}
+
+/// Linux only: is there a display for the game window, and which kind.
+pub fn display() -> Check {
+    display_from(
+        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+        std::env::var("DISPLAY").ok().as_deref(),
+    )
+}
+
+fn display_from(wayland: Option<&str>, x11: Option<&str>) -> Check {
+    if !cfg!(target_os = "linux") {
+        return check("display", Level::Ok, "desktop session", "");
+    }
+    let set = |v: Option<&str>| v.is_some_and(|s| !s.is_empty());
+    match (set(wayland), set(x11)) {
+        (true, true) => check("display", Level::Ok, "Wayland with XWayland", ""),
+        (true, false) => check(
+            "display",
+            Level::Warn,
+            "Wayland without XWayland",
+            "Minecraft 1.21 and older run through X11. Install XWayland, or the game window may not open.",
+        ),
+        (false, true) => check("display", Level::Ok, "X11", ""),
+        (false, false) => check(
+            "display",
+            Level::Warn,
+            "no display found",
+            "Launching a game needs a desktop session. Headless commands such as `koko local-server` still work.",
+        ),
+    }
+}
+
+/// Is there an account to launch with, and is it offline or Microsoft.
+pub fn accounts(layout: &Layout) -> Check {
+    match crate::accounts::Accounts::load(&layout.accounts_file()) {
+        Ok(a) => match a.active_account() {
+            Some(r) => check(
+                "account",
+                Level::Ok,
+                format!("{} ({} saved)", r.name, a.accounts.len()),
+                "",
+            ),
+            None => check(
+                "account",
+                Level::Warn,
+                "no account yet",
+                "Add an offline profile (`koko account add-offline NAME`) or sign in with `koko login`.",
+            ),
+        },
+        Err(e) => check(
+            "account",
+            Level::Fail,
+            format!("accounts file unreadable: {e}"),
+            "Move accounts.json aside and add the account again.",
+        ),
+    }
 }
 
 /// Bedrock support: mcpelauncher presence plus the CPU features it needs.
@@ -349,5 +408,15 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("instance.cfg"), "{{{ not a config").unwrap();
         assert_eq!(instances(&layout).level, Level::Fail);
+    }
+
+    #[test]
+    fn display_kinds() {
+        if cfg!(target_os = "linux") {
+            assert_eq!(display_from(None, None).level, Level::Warn);
+            assert_eq!(display_from(None, Some(":0")).level, Level::Ok);
+            assert_eq!(display_from(Some("wayland-0"), None).level, Level::Warn);
+            assert_eq!(display_from(Some("wayland-0"), Some(":0")).level, Level::Ok);
+        }
     }
 }
