@@ -14,7 +14,7 @@ koko launch demo</pre>
 
 <h2>accounts</h2>
 <p>
-  Sign in with Microsoft using the device code flow. There is no offline or cracked mode. You need your own Azure
+  Sign in with Microsoft using the device code flow. Microsoft sign-in is optional; offline profiles need no account, but online-mode servers and Realms do. You need your own Azure
   application client ID; see <a href="https://github.com/74mdi/koko-launcher/blob/main/docs/microsoft-login.md">microsoft-login.md</a>.
 </p>
 

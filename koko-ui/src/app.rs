@@ -155,6 +155,8 @@ enum Msg {
     LoginStart,
     OfflineName(String),
     AddOffline,
+    RenameOffline(String),
+    RemoveAccount(String),
     UseAccount(String),
     LoginCode(Result<DeviceCode, String>),
     LoginDone(Result<String, String>),
@@ -815,11 +817,38 @@ impl App {
                         self.account = Some(label);
                         self.offline_name.clear();
                         self.note = Some(
-                            "offline testing account active: online-mode servers will refuse it"
+                            "offline profile active. Online-mode servers and Realms need a Microsoft account."
                                 .to_string(),
                         );
                     }
                     Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::RenameOffline(uuid) => {
+                let r = Accounts::load(&self.layout.accounts_file())
+                    .map_err(|e| e.to_string())
+                    .and_then(|mut a| {
+                        let rec = a
+                            .rename_offline(&uuid, &self.offline_name)
+                            .map_err(|e| e.to_string())?;
+                        a.save(&self.layout.accounts_file())
+                            .map_err(|e| e.to_string())?;
+                        Ok((a.active_account().map(account_label), rec.name))
+                    });
+                match r {
+                    Ok((label, name)) => {
+                        self.account = label;
+                        self.offline_name.clear();
+                        self.note = Some(format!("renamed to {name}"));
+                    }
+                    Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::RemoveAccount(uuid) => {
+                if let Ok(mut a) = Accounts::load(&self.layout.accounts_file()) {
+                    let _ = a.remove(&uuid, &Keychain);
+                    let _ = a.save(&self.layout.accounts_file());
+                    self.account = a.active_account().map(account_label);
                 }
             }
             Msg::UseAccount(uuid) => {
@@ -1472,7 +1501,7 @@ impl App {
             return Task::none();
         }
         if self.account.is_none() {
-            self.note = Some("sign in with Microsoft first (Account)".into());
+            self.note = Some("add an offline profile or sign in with Microsoft (Account)".into());
             return Task::none();
         }
         self.running = true;
@@ -2490,7 +2519,7 @@ impl App {
             (None, None) => {
                 c = c.push(label(
                     p,
-                    "Microsoft sign-in only. Koko never stores a password.",
+                    "Microsoft sign-in is optional. Koko never stores a password.",
                 ));
                 c = c.push(btn(
                     p,
@@ -2501,12 +2530,12 @@ impl App {
             }
         }
         let accounts = Accounts::load(&self.layout.accounts_file()).unwrap_or_default();
-        if accounts.accounts.len() > 1 {
+        if !accounts.accounts.is_empty() {
             let mut list = Column::new().spacing(2);
             for r in &accounts.accounts {
                 let kind = match r.kind {
                     koko_core::accounts::AccountKind::Microsoft => "microsoft",
-                    koko_core::accounts::AccountKind::Offline => "offline, testing",
+                    koko_core::accounts::AccountKind::Offline => "offline",
                 };
                 let active = r.uuid == accounts.active;
                 list = list.push(
@@ -2527,6 +2556,22 @@ impl App {
                         } else {
                             btn(p, "use", Kind::Quiet, Some(Msg::UseAccount(r.uuid.clone())))
                         },
+                        if r.kind == koko_core::accounts::AccountKind::Offline {
+                            btn(
+                                p,
+                                "rename",
+                                Kind::Quiet,
+                                Some(Msg::RenameOffline(r.uuid.clone())),
+                            )
+                        } else {
+                            btn(p, "rename", Kind::Quiet, None)
+                        },
+                        btn(
+                            p,
+                            "remove",
+                            Kind::Quiet,
+                            Some(Msg::RemoveAccount(r.uuid.clone()))
+                        ),
                     ]
                     .spacing(design::SPACE_2)
                     .align_y(iced::Center),
@@ -2535,27 +2580,19 @@ impl App {
             c = c.push(label(p, "accounts"));
             c = c.push(list);
         }
-        c = c.push(label(p, "offline account for testing"));
-        if accounts.has_microsoft() {
-            c = c.push(
-                row![
-                    field(p, "player name", &self.offline_name, Msg::OfflineName,),
-                    btn(p, "add", Kind::Quiet, Some(Msg::AddOffline)),
-                ]
-                .spacing(design::SPACE_2),
-            );
-            c = c.push(
-                text("For developers and testing only: no Xbox Live, and online-mode servers will refuse an offline account.")
-                    .size(design::TEXT_SM)
-                    .color(p.ink3),
-            );
-        } else {
-            c = c.push(
-                text("Sign in with Microsoft first; offline testing accounts only exist alongside a real account.")
-                    .size(design::TEXT_SM)
-                    .color(p.ink3),
-            );
-        }
+        c = c.push(label(p, "offline profile"));
+        c = c.push(
+            row![
+                field(p, "player name", &self.offline_name, Msg::OfflineName),
+                btn(p, "add", Kind::Quiet, Some(Msg::AddOffline)),
+            ]
+            .spacing(design::SPACE_2),
+        );
+        c = c.push(
+            text("Works with no sign-in and no network. Online-mode servers and Realms need a Microsoft account. To rename a profile, type the new name above and press its rename button.")
+                .size(design::TEXT_SM)
+                .color(p.ink3),
+        );
         c.into()
     }
 

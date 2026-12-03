@@ -1,6 +1,6 @@
 # Microsoft login
 
-Koko Launcher signs in with the Microsoft device code flow. You open a page, type a short code, and the launcher gets a token. There is no offline mode.
+Koko Launcher signs in with the Microsoft device code flow. You open a page, type a short code, and the launcher gets a token. Microsoft sign-in is optional: offline profiles (`koko account add-offline NAME`) work without it, but online-mode servers and Realms need a Microsoft account.
 
 ## The client id problem
 

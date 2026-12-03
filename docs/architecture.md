@@ -21,7 +21,7 @@ Koko Launcher is a Cargo workspace. Each crate has one job.
 
 ## Accounts
 
-Microsoft device-code sign-in only. Refresh tokens live in the OS keychain, never in a file. There are no offline or cracked accounts (see decisions.md, 001).
+Two kinds of account, side by side in `accounts.json`. Offline profiles need no sign-in and no network and use Minecraft's own offline UUID (`md5("OfflinePlayer:<name>")`, version 3). Microsoft accounts use the device-code flow and keep refresh tokens in the OS keychain, never in a file. Offline profiles never touch the keychain. CLI: `koko account list|add-offline|use|rename|remove`, all with `--json`. See decisions.md, 001.
 
 ## Loaders
 

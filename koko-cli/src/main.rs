@@ -27,6 +27,42 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum AccountCmd {
+    /// List accounts, offline and Microsoft side by side.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add an offline profile. No Microsoft account or network needed.
+    /// Online-mode servers and Realms need a Microsoft account.
+    AddOffline {
+        /// Player name (3-16 letters, digits or _).
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make an account the one that launches. Takes a name or uuid.
+    Use {
+        who: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename an offline profile (its uuid follows the name).
+    Rename {
+        who: String,
+        new_name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove an account (a Microsoft one also loses its saved sign-in).
+    Remove {
+        who: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Show who made this and what it is based on.
     Credits,
@@ -69,13 +105,20 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
-    /// Add an offline account for developer testing (needs a Microsoft sign-in first).
+    /// Add an offline profile (same as `account add-offline`).
+    #[command(hide = true)]
     Offline {
         /// Player name (3-16 letters, digits or _).
         name: String,
     },
-    /// List signed-in accounts.
+    /// List accounts (same as `account list`).
+    #[command(hide = true)]
     Accounts,
+    /// Offline profiles and Microsoft accounts: list, add, switch, rename, remove.
+    Account {
+        #[command(subcommand)]
+        cmd: AccountCmd,
+    },
     /// Install what is missing and start an instance.
     Launch {
         name: String,
@@ -534,27 +577,10 @@ async fn run(cli: Cli) -> R<()> {
             }
         }
         Cmd::Offline { name } => {
-            let mut a = Accounts::load(&layout.accounts_file())?;
-            let rec = a.add_offline(&name)?;
-            a.save(&layout.accounts_file())?;
-            println!("added offline testing account {} ({})", rec.name, rec.uuid);
-            println!("note: no Xbox Live; online-mode servers will refuse it");
+            account_cmd(&layout, AccountCmd::AddOffline { name, json: false })?
         }
-        Cmd::Accounts => {
-            let a = Accounts::load(&layout.accounts_file())?;
-            for r in &a.accounts {
-                println!(
-                    "{} {} ({}){}",
-                    r.uuid,
-                    r.name,
-                    match r.kind {
-                        koko_core::accounts::AccountKind::Microsoft => "microsoft",
-                        koko_core::accounts::AccountKind::Offline => "offline",
-                    },
-                    if r.uuid == a.active { "  (active)" } else { "" }
-                );
-            }
-        }
+        Cmd::Accounts => account_cmd(&layout, AccountCmd::List { json: false })?,
+        Cmd::Account { cmd } => account_cmd(&layout, cmd)?,
         Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
         Cmd::Java => {
             for j in koko_core::java::detect(&layout).await {
@@ -1055,6 +1081,114 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
     inst.record_played(started, koko_core::instance::now())?;
     for h in koko_launch::analyze(&log) {
         eprintln!("\n{}\n  {}", h.title, h.advice);
+    }
+    Ok(())
+}
+
+fn kind_name(k: koko_core::accounts::AccountKind) -> &'static str {
+    match k {
+        koko_core::accounts::AccountKind::Microsoft => "microsoft",
+        koko_core::accounts::AccountKind::Offline => "offline",
+    }
+}
+
+fn account_json(r: &AccountRecord, active: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": r.name,
+        "uuid": r.uuid,
+        "kind": kind_name(r.kind),
+        "active": r.uuid == active,
+    })
+}
+
+const ONLINE_NOTE: &str = "online-mode servers and Realms need a Microsoft account";
+
+fn account_cmd(layout: &Layout, cmd: AccountCmd) -> Result<(), Box<dyn std::error::Error>> {
+    let file = layout.accounts_file();
+    let mut a = Accounts::load(&file)?;
+    match cmd {
+        AccountCmd::List { json } => {
+            if json {
+                let rows: Vec<_> = a
+                    .accounts
+                    .iter()
+                    .map(|r| account_json(r, &a.active))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else if a.accounts.is_empty() {
+                println!("no accounts yet. `koko account add-offline NAME` works with no sign-in and no network");
+            } else {
+                for r in &a.accounts {
+                    println!(
+                        "{} {} ({}){}",
+                        r.uuid,
+                        r.name,
+                        kind_name(r.kind),
+                        if r.uuid == a.active { "  (active)" } else { "" }
+                    );
+                }
+            }
+        }
+        AccountCmd::AddOffline { name, json } => {
+            let rec = a.add_offline(&name)?;
+            a.save(&file)?;
+            if json {
+                let mut v = account_json(&rec, &a.active);
+                v["note"] = ONLINE_NOTE.into();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                println!(
+                    "added offline profile {} ({}), now active",
+                    rec.name, rec.uuid
+                );
+                println!("note: {ONLINE_NOTE}");
+            }
+        }
+        AccountCmd::Use { who, json } => {
+            let uuid = a.find(&who)?.uuid.clone();
+            a.set_active(&uuid);
+            a.save(&file)?;
+            let rec = a.find(&uuid)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&account_json(rec, &a.active))?
+                );
+            } else {
+                println!("now using {} ({})", rec.name, kind_name(rec.kind));
+            }
+        }
+        AccountCmd::Rename {
+            who,
+            new_name,
+            json,
+        } => {
+            let rec = a.rename_offline(&who, &new_name)?;
+            a.save(&file)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&account_json(&rec, &a.active))?
+                );
+            } else {
+                println!("renamed to {} ({})", rec.name, rec.uuid);
+            }
+        }
+        AccountCmd::Remove { who, json } => {
+            let rec = a.find(&who)?.clone();
+            tokio::task::block_in_place(|| a.remove(&rec.uuid, &Keychain))?;
+            a.save(&file)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({"removed": account_json(&rec, &a.active)})
+                    )?
+                );
+            } else {
+                println!("removed {} ({})", rec.name, kind_name(rec.kind));
+            }
+        }
     }
     Ok(())
 }

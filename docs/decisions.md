@@ -1,8 +1,8 @@
 # Decisions
 
-## 001: No offline accounts
+## 001: Offline profiles are first-class (changed 2026-12-03)
 
-The first spec asked for offline (no login) accounts as the headline feature. The author dropped that before work started, so Microsoft sign-in is the only way to get an account. Launch needs a real Minecraft profile and token. Instances, mods, Java and the rest work without signing in, only Play needs an account.
+The first spec asked for offline accounts, then the author dropped them, then on 2026-12-03 he reversed that: offline profiles must work on a fresh install with no Microsoft account and no network, next to Microsoft accounts. Microsoft sign-in stays optional and is what online-mode servers and Realms need. Still out of scope by his rule: Ely.by, authlib-injector and skin servers.
 
 ## 002: One CPU build host, CI as the compiler for the UI
 

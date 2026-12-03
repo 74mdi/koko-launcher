@@ -4,7 +4,7 @@ Honest status. Items are marked **tested**, **compile-only** or **untested**.
 
 ## Scope note
 
-Koko Launcher signs in with a Microsoft account only (device code flow). Offline and "cracked" accounts are not part of this project, see decision 001.
+Koko Launcher signs in with a Microsoft account (device code flow, optional) or an offline profile (no account, no network), see decision 001.
 
 ## Phase 0: repo, CI, licence
 
@@ -284,3 +284,11 @@ absent; CI for this is untested until the next release.
 - mcpelauncher update: tested for real against a local feed: truncated download left the old copy intact, good update swapped and version.txt changed. Upstream publishes no checksums, so size + clean unpack + runs --version. 
 - UI: boot check after 4s when updates are allowed, two opt-out toggles in Settings, skipped while any game runs. Compile + clippy + unit tests only, UI path not exercised on screen.
 - Known flaky test: koko-launch process streams_both_outputs_and_the_exit_code, seen under load; not yet root-caused.
+
+## 2026-12-03 - offline profiles are first-class (unreleased, main)
+
+His override: offline profiles must not depend on Microsoft (the earlier gate is cancelled). Ely.by, authlib-injector and skin servers stay out.
+- core: the Microsoft gate is gone. add/rename/find/remove for offline profiles, duplicate names rejected (any case), rename moves the uuid with the name (as the game does), removing an offline profile never touches the keychain. 6 new unit tests plus the known vanilla UUID for Notch (**unit tested**).
+- CLI: `koko account list|add-offline|use|rename|remove`, each with `--json`; old `offline` and `accounts` kept as hidden aliases. Run on a clean data dir (**tested**). Found and fixed a panic: removing an account called the keychain from inside the async runtime.
+- UI: Account page has add, use, rename and remove rows and a plain note about online servers and Realms. **Compile + clippy only until a window run is captured.**
+- Not tested: a full launch with an offline profile, and a launch with the network off.

@@ -43,7 +43,7 @@
   <li><b>Java</b>Runtimes found or downloaded per Minecraft version.</li>
   <li><b>Worlds</b>Backups, screenshots, server status, playtime per instance.</li>
   <li><b>Updates</b>Checksum-verified self-update with rollback. Off with one toggle.</li>
-  <li><b>Sign-in</b>Microsoft device code. A developer-only offline account unlocks after a real sign-in.</li>
+  <li><b>Sign-in</b>Offline profiles work with no account and no network. Microsoft sign-in (device code) is optional, for online-mode servers and Realms.</li>
 </ul>
 
 <h2>honest status</h2>

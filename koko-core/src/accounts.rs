@@ -42,8 +42,8 @@ impl SecretStore for MemoryStore {
     }
 }
 
-/// Microsoft is the real way in. Offline is a developer testing account,
-/// only ever added next to a real Microsoft account.
+/// Microsoft is the way onto online-mode servers and Realms. Offline profiles
+/// need no account and no network, and sit next to Microsoft ones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AccountKind {
@@ -71,6 +71,20 @@ pub fn offline_uuid(name: &str) -> String {
     b[6] = (b[6] & 0x0f) | 0x30; // version 3 (name-based md5)
     b[8] = (b[8] & 0x3f) | 0x80; // ietf variant
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// A Minecraft player name: 3 to 16 letters, digits or underscore.
+pub fn valid_offline_name(name: &str) -> Result<String, CoreError> {
+    let name = name.trim();
+    if name.len() < 3
+        || name.len() > 16
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(CoreError::Invalid(
+            "a player name is 3-16 letters, digits or _".into(),
+        ));
+    }
+    Ok(name.to_string())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,42 +148,89 @@ impl Accounts {
         store.get(&key(uuid))
     }
 
-    /// Offline accounts exist for developer testing and only alongside a
-    /// real Microsoft account (the owner's rule).
     pub fn has_microsoft(&self) -> bool {
         self.accounts
             .iter()
             .any(|a| a.kind == AccountKind::Microsoft)
     }
 
-    /// Add a developer testing account. It becomes the active one so it can
-    /// be used right away; it cannot join online-mode servers.
+    /// Add an offline profile. No Microsoft account or network is needed.
+    /// It becomes the active one so it can be used right away.
     pub fn add_offline(&mut self, name: &str) -> Result<AccountRecord, CoreError> {
-        if !self.has_microsoft() {
+        let name = valid_offline_name(name)?;
+        if self.find_offline(&name).is_some() {
+            return Err(CoreError::Invalid(format!(
+                "an offline profile named {name} already exists"
+            )));
+        }
+        let rec = AccountRecord {
+            uuid: offline_uuid(&name),
+            name,
+            kind: AccountKind::Offline,
+        };
+        self.accounts.push(rec.clone());
+        self.active = rec.uuid.clone();
+        Ok(rec)
+    }
+
+    fn find_offline(&self, name: &str) -> Option<&AccountRecord> {
+        self.accounts
+            .iter()
+            .find(|a| a.kind == AccountKind::Offline && a.name.eq_ignore_ascii_case(name))
+    }
+
+    /// An account by exact uuid or by name (case-insensitive). A name shared
+    /// by a Microsoft and an offline account is ambiguous and not matched.
+    pub fn find(&self, who: &str) -> Result<&AccountRecord, CoreError> {
+        if let Some(a) = self.accounts.iter().find(|a| a.uuid == who) {
+            return Ok(a);
+        }
+        let hits: Vec<_> = self
+            .accounts
+            .iter()
+            .filter(|a| a.name.eq_ignore_ascii_case(who))
+            .collect();
+        match hits.as_slice() {
+            [one] => Ok(one),
+            [] => Err(CoreError::Invalid(format!("no account called {who}"))),
+            _ => Err(CoreError::Invalid(format!(
+                "{who} matches more than one account, use its uuid"
+            ))),
+        }
+    }
+
+    /// Rename an offline profile. Its uuid follows the name, as in the game,
+    /// so worlds saved under the old name keep the old uuid.
+    pub fn rename_offline(
+        &mut self,
+        who: &str,
+        new_name: &str,
+    ) -> Result<AccountRecord, CoreError> {
+        let old = self.find(who)?.clone();
+        if old.kind != AccountKind::Offline {
             return Err(CoreError::Invalid(
-                "sign in with Microsoft first: offline accounts are for testing alongside a real account"
+                "only offline profiles can be renamed; a Microsoft name comes from Minecraft"
                     .into(),
             ));
         }
-        let name = name.trim();
-        if name.len() < 3
-            || name.len() > 16
-            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
-            return Err(CoreError::Invalid(
-                "a player name is 3-16 letters, digits or _".into(),
-            ));
+        let name = valid_offline_name(new_name)?;
+        if self.find_offline(&name).is_some_and(|a| a.uuid != old.uuid) {
+            return Err(CoreError::Invalid(format!(
+                "an offline profile named {name} already exists"
+            )));
         }
         let rec = AccountRecord {
-            uuid: offline_uuid(name),
-            name: name.to_string(),
+            uuid: offline_uuid(&name),
+            name,
             kind: AccountKind::Offline,
         };
-        match self.accounts.iter_mut().find(|a| a.uuid == rec.uuid) {
-            Some(a) => *a = rec.clone(),
-            None => self.accounts.push(rec.clone()),
+        let was_active = self.active == old.uuid;
+        if let Some(slot) = self.accounts.iter_mut().find(|a| a.uuid == old.uuid) {
+            *slot = rec.clone();
         }
-        self.active = rec.uuid.clone();
+        if was_active {
+            self.active = rec.uuid.clone();
+        }
         Ok(rec)
     }
 
@@ -190,7 +251,14 @@ impl Accounts {
     }
 
     pub fn remove(&mut self, uuid: &str, store: &dyn SecretStore) -> Result<(), CoreError> {
-        store.delete(&key(uuid))?;
+        // Offline profiles hold no secret, so removing one never touches the keychain.
+        if self
+            .accounts
+            .iter()
+            .any(|a| a.uuid == uuid && a.kind == AccountKind::Microsoft)
+        {
+            store.delete(&key(uuid))?;
+        }
         self.accounts.retain(|a| a.uuid != uuid);
         if self.active == uuid {
             self.active = self
@@ -208,15 +276,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offline_needs_a_microsoft_account_first() {
+    fn offline_works_on_a_fresh_install() {
         let mut a = Accounts::default();
-        assert!(a.add_offline("DevTest").is_err());
-        a.accounts.push(rec("u1", "Steve"));
         let r = a.add_offline("DevTest").unwrap();
         assert_eq!(r.kind, AccountKind::Offline);
         assert_eq!(a.active, r.uuid);
+        assert!(!a.has_microsoft());
         assert!(a.add_offline("x").is_err(), "name too short");
         assert!(a.add_offline("bad name!").is_err(), "bad chars");
+        assert!(a.add_offline("devtest").is_err(), "duplicate, any case");
+    }
+
+    #[test]
+    fn offline_and_microsoft_sit_side_by_side() {
+        let mut a = Accounts::default();
+        a.accounts.push(rec("u1", "Steve"));
+        a.active = "u1".into();
+        let o = a.add_offline("Alex").unwrap();
+        assert_eq!(a.accounts.len(), 2);
+        assert!(a.set_active("u1"));
+        assert_eq!(a.find("alex").unwrap().uuid, o.uuid);
+        assert_eq!(a.find("u1").unwrap().name, "Steve");
+        assert!(a.find("nobody").is_err());
+    }
+
+    #[test]
+    fn rename_moves_the_uuid_and_keeps_active() {
+        let mut a = Accounts::default();
+        let old = a.add_offline("Alex").unwrap();
+        let new = a.rename_offline("Alex", "Alexa").unwrap();
+        assert_ne!(old.uuid, new.uuid);
+        assert_eq!(new.uuid, offline_uuid("Alexa"));
+        assert_eq!(a.active, new.uuid);
+        assert_eq!(a.accounts.len(), 1);
+        a.add_offline("Bob").unwrap();
+        assert!(a.rename_offline("Bob", "alexa").is_err(), "taken");
+        a.accounts.push(rec("u1", "Steve"));
+        assert!(a.rename_offline("Steve", "Other").is_err(), "microsoft");
+    }
+
+    #[test]
+    fn removing_the_active_offline_profile_picks_another() {
+        let store = MemoryStore::default();
+        let mut a = Accounts::default();
+        let x = a.add_offline("Alex").unwrap();
+        let b = a.add_offline("Bob").unwrap();
+        assert_eq!(a.active, b.uuid);
+        a.remove(&b.uuid, &store).unwrap();
+        assert_eq!(a.active, x.uuid);
+        a.remove(&x.uuid, &store).unwrap();
+        assert!(a.active_account().is_none());
+    }
+
+    #[test]
+    fn offline_uuid_is_the_known_vanilla_value() {
+        // Computed with the same rule the game uses: md5("OfflinePlayer:Notch"),
+        // version 3, IETF variant. Known vanilla result for Notch.
+        assert_eq!(offline_uuid("Notch"), "b50ad385829d3141a2167e7d7539ba7f");
     }
 
     #[test]
@@ -277,5 +393,26 @@ mod tests {
         a.upsert(rec("u2", "B2"), "t2b", &store).unwrap();
         assert_eq!(a.accounts.len(), 1);
         assert_eq!(a.accounts[0].name, "B2");
+    }
+
+    struct NoKeychain;
+    impl SecretStore for NoKeychain {
+        fn get(&self, _: &str) -> Result<Option<String>, CoreError> {
+            panic!("keychain touched")
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), CoreError> {
+            panic!("keychain touched")
+        }
+        fn delete(&self, _: &str) -> Result<(), CoreError> {
+            panic!("keychain touched")
+        }
+    }
+
+    #[test]
+    fn offline_profiles_never_touch_the_keychain() {
+        let mut a = Accounts::default();
+        let r = a.add_offline("Alex").unwrap();
+        a.remove(&r.uuid, &NoKeychain).unwrap();
+        assert!(a.accounts.is_empty());
     }
 }

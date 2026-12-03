@@ -2483,6 +2483,7 @@ dependencies = [
  "koko-launch",
  "koko-meta",
  "koko-platform",
+ "serde_json",
  "tokio",
 ]
 

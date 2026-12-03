@@ -1,6 +1,6 @@
 # Koko Launcher
 
-A small, fast Minecraft launcher in Rust. Compact window, a CLI that does the same things, and no offline accounts.
+A small, fast Minecraft launcher in Rust. Compact window, a CLI that does the same things, with offline profiles that need no sign-in and Microsoft sign-in when you want online servers.
 
 Koko Launcher by 7amdi (https://7amdi.is-a.dev), inspired by Prism Launcher. Prism Launcher is a project of the Prism Launcher Contributors; Koko Launcher is not affiliated with it, Mojang or Microsoft. MIT licensed.
 
