@@ -452,3 +452,4 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Java 4 (part): Log4Shell mitigation, logging config merge fix
 - See docs/log4shell.md. Tested: unit tests, real command lines. Not started in-game.
 - Not done yet: LWJGL arm64 native replacement for old versions, system GLFW/OpenAL option for Wayland.
+- Java 4 (rest): `launch-options --system-glfw/--system-openal`. Done for Java 4: Log4Shell, system libs, legacy assets (existing). Not done: bundling newer LWJGL arm64 natives for old versions.

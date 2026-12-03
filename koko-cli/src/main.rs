@@ -442,6 +442,12 @@ enum Cmd {
         /// Hide the Wayland display from the game (on or off).
         #[arg(long)]
         force_x11: Option<String>,
+        /// Use the system GLFW (on or off). Helps on Wayland and arm64 with old versions.
+        #[arg(long)]
+        system_glfw: Option<String>,
+        /// Use the system OpenAL (on or off).
+        #[arg(long)]
+        system_openal: Option<String>,
         /// List the known helpers and whether each is installed.
         #[arg(long)]
         available: bool,
@@ -1236,6 +1242,8 @@ async fn run(cli: Cli) -> R<()> {
             instance,
             tools,
             force_x11,
+            system_glfw,
+            system_openal,
             available,
             json,
         } => {
@@ -1290,11 +1298,27 @@ async fn run(cli: Cli) -> R<()> {
                     _ => return Err("--force-x11 takes on or off".into()),
                 };
             }
+            for (v, slot, flag) in [
+                (system_glfw, &mut inst.config.system_glfw, "--system-glfw"),
+                (
+                    system_openal,
+                    &mut inst.config.system_openal,
+                    "--system-openal",
+                ),
+            ] {
+                if let Some(x) = v {
+                    *slot = match x.as_str() {
+                        "on" | "true" => true,
+                        "off" | "false" => false,
+                        _ => return Err(format!("{flag} takes on or off").into()),
+                    };
+                }
+            }
             inst.save()?;
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"instance": inst.config.name, "tools": inst.config.tools, "force_x11": inst.config.force_x11})
+                    serde_json::json!({"instance": inst.config.name, "tools": inst.config.tools, "force_x11": inst.config.force_x11, "system_glfw": inst.config.system_glfw, "system_openal": inst.config.system_openal})
                 );
             } else {
                 println!(
@@ -2312,6 +2336,8 @@ fn instance_json(i: &Instance) -> serde_json::Value {
         "env": c.env,
         "tools": c.tools,
         "force_x11": c.force_x11,
+        "system_glfw": c.system_glfw,
+        "system_openal": c.system_openal,
         "bedrock_game": c.bedrock_game,
         "bedrock_isolated": c.bedrock_isolated,
         "bedrock_gpu": c.bedrock_gpu,

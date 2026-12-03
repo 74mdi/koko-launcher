@@ -110,6 +110,12 @@ pub struct InstanceConfig {
     /// Hide the Wayland display from the game so it runs through XWayland (Linux).
     #[serde(default)]
     pub force_x11: bool,
+    /// Use the system GLFW instead of the one bundled in the game (Linux; fixes Wayland and arm64 on old versions).
+    #[serde(default)]
+    pub system_glfw: bool,
+    /// Use the system OpenAL instead of the bundled one (Linux).
+    #[serde(default)]
+    pub system_openal: bool,
     /// Bedrock only: which imported game build to run (id from `koko bedrock games`). Empty means
     /// the first one.
     #[serde(default)]
@@ -159,6 +165,8 @@ impl InstanceConfig {
             wrapper: String::new(),
             tools: Vec::new(),
             force_x11: false,
+            system_glfw: false,
+            system_openal: false,
             bedrock_game: String::new(),
             bedrock_isolated: false,
             bedrock_gpu: String::new(),

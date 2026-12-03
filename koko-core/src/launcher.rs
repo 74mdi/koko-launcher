@@ -246,6 +246,17 @@ pub async fn prepare(
         }
     }
 
+    let mut sys_notes = Vec::new();
+    if cfg!(target_os = "linux") && (cfg.system_glfw || cfg.system_openal) {
+        let (f, n) = crate::wrappers::system_lib_flags(
+            cfg.system_glfw,
+            cfg.system_openal,
+            crate::wrappers::system_lib_dirs(),
+        );
+        extra_jvm.extend(f);
+        sys_notes = n;
+    }
+
     let spec = LaunchSpec {
         java: java.path.clone(),
         version: prepared.version.clone(),
@@ -306,7 +317,7 @@ pub async fn prepare(
         command,
         env,
         java,
-        notes: helpers.notes,
+        notes: helpers.notes.into_iter().chain(sys_notes).collect(),
     })
 }
 

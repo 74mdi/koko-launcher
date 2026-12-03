@@ -38,6 +38,54 @@ pub struct Composed {
 }
 
 /// `is_found` says whether a program is on PATH. `linux` gates the X11 fallback and PRIME.
+/// Where Linux distributions put the shared libraries LWJGL can be pointed at.
+const LIB_DIRS: &[&str] = &[
+    "/usr/lib64",
+    "/usr/lib",
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu",
+    "/lib/x86_64-linux-gnu",
+    "/lib/aarch64-linux-gnu",
+    "/usr/local/lib",
+    "/usr/lib/arm-linux-gnueabihf",
+];
+
+/// First existing `<dir>/<file>` among `dirs`.
+pub fn find_lib(dirs: &[&str], file: &str) -> Option<std::path::PathBuf> {
+    dirs.iter()
+        .map(|d| std::path::Path::new(d).join(file))
+        .find(|p| p.exists())
+}
+
+/// JVM flags that point LWJGL at the system GLFW / OpenAL, and notes for what could not be found.
+pub fn system_lib_flags(glfw: bool, openal: bool, dirs: &[&str]) -> (Vec<String>, Vec<String>) {
+    let (mut flags, mut notes) = (Vec::new(), Vec::new());
+    for (want, file, prop, name) in [
+        (glfw, "libglfw.so.3", "org.lwjgl.glfw.libname", "GLFW"),
+        (
+            openal,
+            "libopenal.so.1",
+            "org.lwjgl.openal.libname",
+            "OpenAL",
+        ),
+    ] {
+        if !want {
+            continue;
+        }
+        match find_lib(dirs, file) {
+            Some(p) => flags.push(format!("-D{prop}={}", p.display())),
+            None => notes.push(format!(
+                "system {name} ({file}) not found, using the one bundled with the game"
+            )),
+        }
+    }
+    (flags, notes)
+}
+
+pub fn system_lib_dirs() -> &'static [&'static str] {
+    LIB_DIRS
+}
+
 pub fn compose(
     tools: &[String],
     force_x11: bool,
@@ -128,6 +176,21 @@ mod tests {
         );
         let w = compose(&s(&["prime"]), false, false, |_| false);
         assert!(w.env.is_empty() && w.notes.len() == 1);
+    }
+
+    #[test]
+    fn system_libs_are_found_or_noted() {
+        let dir = std::env::temp_dir().join(format!("koko-syslib-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("libglfw.so.3"), b"").unwrap();
+        let d = dir.to_str().unwrap().to_string();
+        let (flags, notes) = system_lib_flags(true, true, &[d.as_str()]);
+        assert_eq!(flags.len(), 1);
+        assert!(flags[0].starts_with("-Dorg.lwjgl.glfw.libname="));
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("OpenAL"));
+        assert!(system_lib_flags(false, false, &[d.as_str()]).0.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
