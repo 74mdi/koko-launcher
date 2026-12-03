@@ -492,3 +492,7 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Logs tab auto-refreshes every 2 s and shows a live tail panel while the game runs. Logs tab renders (g8); live panel not yet exercised with a running game.
 - Mod jars are read off the UI thread (Msg::ModsLoaded), fixing the freeze when loading a big mods folder; mods tab shows "loading mods..." meanwhile. Verified: installed (5) appears after async load (g7).
 - `koko mods add` takes several projects and pulls required libraries (verified live: fabric-api + placeholder-api for modmenu, dedupe on re-add).
+
+## Installed mod icons (tested)
+- koko-core `mods::read_icon` pulls the icon embedded in the jar: Fabric `icon` (string or size map, largest wins), Quilt `metadata.icon`, Forge/NeoForge `logoFile`. Unit tested (fabric string, size map, missing entry, missing field, forge logoFile) and verified against 29 real Adrenaline jars: 28 carried icons.
+- GUI shows the real jar icon next to each installed mod; jars without an icon stay text-only (no fake placeholders). Verified in Xvfb (/downloads/shots/g14-mod-icons.png). Debugging note: earlier screenshots were of a stale binary; a full `cargo build` refresh fixed it.

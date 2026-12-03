@@ -3,7 +3,7 @@ use crate::icons::{icon, BACK, MOON, PLUS, REFRESH, SEARCH, SETTINGS, SUN};
 use crate::style::{button_style, field_style, fill, panel, Kind};
 use iced::widget::{
     button, column, container, image, pick_list, progress_bar, row, scrollable, space, text,
-    text_input, toggler, Column,
+    text_input, toggler, Column, Row,
 };
 use iced::{Element, Fill, Font, Length, Size, Task};
 use koko_core::accounts::Accounts;
@@ -181,6 +181,7 @@ enum Msg {
     ModToggle(usize),
     ModsRefresh,
     ModsLoaded(Vec<koko_core::mods::LocalMod>),
+    ModIconsDone(Vec<(String, Vec<u8>)>),
     BackupWorld(String),
     LogsRefresh,
     LogSelect(usize),
@@ -322,6 +323,9 @@ struct App {
     mods_loading: bool,
     hits: Vec<Hit>,
     icons: HashMap<String, iced::widget::image::Handle>,
+    /// Icons embedded in the installed mod jars, keyed by file name. Missing
+    /// entries mean the jar has no icon: the row shows text only, no placeholder.
+    mod_icons: HashMap<String, iced::widget::image::Handle>,
     detail: Option<ModDetail>,
     inst_icons: Vec<Option<iced::widget::image::Handle>>,
     icon_input: String,
@@ -459,6 +463,7 @@ impl App {
             mods_loading: false,
             hits: Vec::new(),
             icons: HashMap::new(),
+            mod_icons: HashMap::new(),
             detail: None,
             inst_icons: Vec::new(),
             icon_input: String::new(),
@@ -1169,8 +1174,28 @@ impl App {
             }
             Msg::ModsRefresh => return self.sync_selection(),
             Msg::ModsLoaded(mods) => {
-                self.mods = mods;
                 self.mods_loading = false;
+                let jars: Vec<(String, std::path::PathBuf)> = mods
+                    .iter()
+                    .map(|m| (m.file_name.clone(), m.path.clone()))
+                    .collect();
+                self.mods = mods;
+                return Task::perform(
+                    async move {
+                        jars.into_iter()
+                            .filter_map(|(name, path)| {
+                                koko_core::mods::read_icon(&path).map(|bytes| (name, bytes))
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                    Msg::ModIconsDone,
+                );
+            }
+            Msg::ModIconsDone(loaded) => {
+                self.mod_icons = loaded
+                    .into_iter()
+                    .map(|(name, bytes)| (name, iced::widget::image::Handle::from_bytes(bytes)))
+                    .collect();
             }
             Msg::SearchInput(s) => {
                 self.query = s;
@@ -3082,25 +3107,33 @@ impl App {
             } else {
                 m.meta.name.as_str()
             };
-            installed = installed.push(
-                row![
+            let mut mod_row = Row::new().spacing(design::SPACE_2).align_y(iced::Center);
+            if let Some(h) = self.mod_icons.get(&m.file_name) {
+                mod_row = mod_row.push(
+                    image(h.clone())
+                        .width(Length::Fixed(20.0))
+                        .height(Length::Fixed(20.0)),
+                );
+            }
+            mod_row = mod_row
+                .push(
                     text(name)
                         .size(design::TEXT_BASE)
                         .color(if m.enabled { p.ink } else { p.ink3 })
                         .width(Fill),
+                )
+                .push(
                     text(m.meta.version.as_str())
                         .size(design::TEXT_SM)
                         .color(p.ink3),
-                    btn(
-                        p,
-                        if m.enabled { "disable" } else { "enable" },
-                        Kind::Quiet,
-                        Some(Msg::ModToggle(i))
-                    ),
-                ]
-                .spacing(design::SPACE_2)
-                .align_y(iced::Center),
-            );
+                )
+                .push(btn(
+                    p,
+                    if m.enabled { "disable" } else { "enable" },
+                    Kind::Quiet,
+                    Some(Msg::ModToggle(i)),
+                ));
+            installed = installed.push(mod_row);
         }
         let mut updates_col = Column::new().spacing(2);
         for u in &self.updates {

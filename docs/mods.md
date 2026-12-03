@@ -13,3 +13,4 @@ Tested: unit tests with fixture jars (side parsing, missing and conflict detecti
 In the GUI the browse search (mods, modpacks, shaders) searches as you type after a 350 ms debounce; Enter is not needed. Tested live: typed "fabulously" in the new-instance modpack path and results with icons appeared without Enter.
 
 Installed mods load off the UI thread now; a big mods folder no longer freezes the window (a "loading mods..." label shows meanwhile). Not done: icons inside the installed list, select mode for bulk actions.
+Installed mods now show the icon embedded in each jar (Fabric `icon`, Quilt `metadata.icon`, Forge/NeoForge `logoFile`). A jar with no icon stays text-only; koko never invents one. Tested live: 28 of the 29 Adrenaline pack jars render their real icon.

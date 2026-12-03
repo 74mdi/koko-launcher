@@ -158,6 +158,65 @@ pub fn read_meta(jar: &Path) -> ModMeta {
     ModMeta::default()
 }
 
+/// Which zip entry holds the icon, from the first metadata file the jar has:
+/// Fabric's `icon` (a path string, or a size map where the largest size wins),
+/// Quilt's `metadata.icon`, or `logoFile` in a Forge/NeoForge mods.toml.
+fn icon_entry_name(z: &mut zip::ZipArchive<fs::File>) -> Option<String> {
+    if let Some(text) = read_entry(z, "fabric.mod.json") {
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let icon = &v["icon"];
+        if let Some(s) = icon.as_str() {
+            return Some(s.to_string());
+        }
+        let mut best: Option<(u64, String)> = None;
+        for (size, path) in icon.as_object()? {
+            if let Some(p) = path.as_str() {
+                let n = size.parse::<u64>().unwrap_or(0);
+                if best.as_ref().is_none_or(|(bs, _)| n >= *bs) {
+                    best = Some((n, p.to_string()));
+                }
+            }
+        }
+        return best.map(|(_, p)| p);
+    }
+    if let Some(text) = read_entry(z, "quilt.mod.json") {
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        return v["quilt_loader"]["metadata"]["icon"]
+            .as_str()
+            .map(|s| s.to_string());
+    }
+    for entry in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+        if let Some(text) = read_entry(z, entry) {
+            let v: toml::Value = toml::from_str(&text).ok()?;
+            return v
+                .get("logoFile")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+        }
+    }
+    None
+}
+
+/// The icon image embedded in the jar, if the metadata points at one and the
+/// entry is there and under 1 MiB. `None` means the jar carries no icon: the
+/// caller shows the mod name without an image rather than inventing one.
+pub fn read_icon(jar: &Path) -> Option<Vec<u8>> {
+    let file = fs::File::open(jar).ok()?;
+    let mut z = zip::ZipArchive::new(file).ok()?;
+    let name = icon_entry_name(&mut z)?;
+    let mut f = z.by_name(&name).ok()?;
+    if f.size() > 1024 * 1024 {
+        return None;
+    }
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    if buf.is_empty() {
+        None
+    } else {
+        Some(buf)
+    }
+}
+
 /// Every `.jar` and `.jar.disabled` in the folder, sorted by file name.
 pub fn list(mods_dir: &Path) -> Vec<LocalMod> {
     let Ok(rd) = fs::read_dir(mods_dir) else {
@@ -286,6 +345,73 @@ mod tests {
             z.write_all(d.as_bytes()).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn reads_fabric_icon_string_and_size_map() {
+        let d = tempfile::tempdir().unwrap();
+        jar(
+            &d.path().join("a.jar"),
+            &[
+                (
+                    "fabric.mod.json",
+                    r#"{"schemaVersion":1,"id":"x","icon":"assets/x/icon.png"}"#,
+                ),
+                ("assets/x/icon.png", "PNG_BYTES"),
+            ],
+        );
+        assert_eq!(
+            read_icon(&d.path().join("a.jar")),
+            Some(b"PNG_BYTES".to_vec())
+        );
+        jar(
+            &d.path().join("b.jar"),
+            &[
+                (
+                    "fabric.mod.json",
+                    r#"{"schemaVersion":1,"id":"x","icon":{"32":"assets/x/32.png","128":"assets/x/128.png"}}"#,
+                ),
+                ("assets/x/32.png", "SMALL"),
+                ("assets/x/128.png", "BIG"),
+            ],
+        );
+        // the largest declared size wins
+        assert_eq!(read_icon(&d.path().join("b.jar")), Some(b"BIG".to_vec()));
+    }
+
+    #[test]
+    fn no_icon_means_none() {
+        let d = tempfile::tempdir().unwrap();
+        jar(
+            &d.path().join("c.jar"),
+            &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"x"}"#)],
+        );
+        assert_eq!(read_icon(&d.path().join("c.jar")), None);
+        // icon declared but the entry is missing from the jar
+        jar(
+            &d.path().join("d.jar"),
+            &[(
+                "fabric.mod.json",
+                r#"{"schemaVersion":1,"id":"x","icon":"gone.png"}"#,
+            )],
+        );
+        assert_eq!(read_icon(&d.path().join("d.jar")), None);
+    }
+
+    #[test]
+    fn reads_forge_logofile() {
+        let d = tempfile::tempdir().unwrap();
+        jar(
+            &d.path().join("e.jar"),
+            &[
+                (
+                    "META-INF/mods.toml",
+                    "modLoader=\"javafml\"\nlogoFile=\"logo.png\"\n[[mods]]\nmodId=\"x\"\n",
+                ),
+                ("logo.png", "LOGO"),
+            ],
+        );
+        assert_eq!(read_icon(&d.path().join("e.jar")), Some(b"LOGO".to_vec()));
     }
 
     #[test]
