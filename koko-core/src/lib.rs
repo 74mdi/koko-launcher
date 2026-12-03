@@ -28,6 +28,7 @@ pub mod localserver;
 pub mod lockfile;
 pub mod log4shell;
 pub mod logs;
+pub mod modpack;
 pub mod modrinth;
 pub mod mods;
 pub mod modupdate;

@@ -220,6 +220,10 @@ pub async fn import(
     dl.run(jobs, on_progress)
         .await
         .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    // Remember what the pack installed so a later update can keep your changes.
+    if let Ok(spec) = crate::modpack::Spec::from_mrpack(pack) {
+        let _ = crate::modpack::record(&inst, &spec);
+    }
     Ok(inst)
 }
 

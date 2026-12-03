@@ -459,3 +459,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 
 ## Bedrock options (user request)
 - Full per-instance options in GUI and CLI; see docs/bedrock.md. Tested: unit tests, `launch --print-command --json` against a placeholder game folder (args and env match). Not tested: a real game start, whether the game honours the options.txt keys.
+
+## Java 6 (part): modpack update diff and rollback (Modrinth)
+- `koko pack-update`, `koko pack-rollback`; docs/modpacks.md. Tested: unit test, real run against a local two-version pack. Not done: CurseForge diff, FTB, Technic, ATLauncher imports, GUI.

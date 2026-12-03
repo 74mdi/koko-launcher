@@ -608,6 +608,25 @@ enum Cmd {
     Uri { url: String },
     /// Import a Prism or MultiMC instance folder, a .mrpack, or a CurseForge pack zip.
     Import { path: PathBuf },
+    /// Update a pack instance from a newer .mrpack: show the diff, keep your changes. Add --apply to do it.
+    PackUpdate {
+        instance: String,
+        pack: PathBuf,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Undo the last pack update of an instance (or the one named by --id), or list them with --list.
+    PackRollback {
+        instance: String,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long)]
+        list: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Export an instance as a .mrpack.
     Export { name: String, out: PathBuf },
     /// Zip logs, crash reports and the config into a shareable bundle, with secrets and your home path removed.
@@ -1699,6 +1718,88 @@ async fn run(cli: Cli) -> R<()> {
                 inst.config.mc_version,
                 inst.config.loader.kind.label()
             );
+        }
+        Cmd::PackUpdate {
+            instance,
+            pack,
+            apply,
+            json,
+        } => {
+            let mut inst = find(&layout, &instance)?;
+            let spec = koko_core::modpack::Spec::from_mrpack(&pack)?;
+            let plan = koko_core::modpack::plan(&inst, &spec)?;
+            let mut backup = None;
+            if apply {
+                backup = Some(
+                    koko_core::modpack::apply(
+                        &mut inst,
+                        &spec,
+                        &plan,
+                        &downloader(&settings)?,
+                        None,
+                    )
+                    .await?,
+                );
+            }
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"plan": plan, "applied": apply, "backup": backup})
+                );
+            } else {
+                println!("{} -> {}", plan.from_version, plan.to_version);
+                for (label, list) in [
+                    ("add", &plan.added),
+                    ("update", &plan.changed),
+                    ("remove", &plan.removed),
+                ] {
+                    for p in list {
+                        println!("  {label} {p}");
+                    }
+                }
+                for (p, why) in &plan.kept {
+                    println!("  keep {p} ({why})");
+                }
+                println!(
+                    "{} unchanged, {} of your own files untouched",
+                    plan.unchanged,
+                    plan.yours.len()
+                );
+                match backup {
+                    Some(b) => {
+                        println!("updated; undo with: koko pack-rollback {instance} --id {b}")
+                    }
+                    None => println!("dry run; add --apply to update"),
+                }
+            }
+        }
+        Cmd::PackRollback {
+            instance,
+            id,
+            list,
+            json,
+        } => {
+            let mut inst = find(&layout, &instance)?;
+            if list {
+                let all = koko_core::modpack::backups(&inst);
+                if json {
+                    println!("{}", serde_json::to_string(&all)?);
+                } else if all.is_empty() {
+                    println!("no pack updates to undo");
+                }
+                if !json {
+                    for b in all {
+                        println!("{}  {} -> {}", b.id, b.from_version, b.to_version);
+                    }
+                }
+            } else {
+                let b = koko_core::modpack::rollback(&mut inst, id.as_deref())?;
+                if json {
+                    println!("{}", serde_json::to_string(&b)?);
+                } else {
+                    println!("rolled back to {}", b.from_version);
+                }
+            }
         }
         Cmd::Export { name, out } => {
             let inst = find(&layout, &name)?;
