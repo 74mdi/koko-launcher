@@ -237,3 +237,24 @@ build inside Koko's Linux packages instead of building from source in CI
   unpack -> the REAL mcpelauncher window opens (screenshots). Not
   tested: Google Play sign-in / game download (needs the user's
   account), arm64 build (asset pinned, not downloaded).
+
+## 2026-12-03 - content tabs, playtime, offline account, Discord status (unreleased, main)
+
+New steering bundle (12:27pm): bedrock worlds/resource/behavior packs,
+playtime, Discord RPC, dev offline account (his rule: only with a
+Microsoft account signed in first).
+
+- bedrock_content.rs reads mcpelauncher's com.mojang folder (native or
+  flatpak path): worlds (names from levelname.txt), resource and
+  behavior packs; java_packs for resourcepacks/shaderpacks. 3 tests.
+- UI: bedrock instances get real worlds + new packs tabs (with the
+  honest "shared by every Bedrock instance" note); Java gets the packs
+  tab; cards + play view show playtime as 3h 12m (recording already
+  existed). Tested live in the window with a fake com.mojang folder.
+- Offline account: gated in core (no Microsoft account -> error),
+  Minecraft's own OfflinePlayer UUID scheme, account list with use
+  buttons, sidebar shows "(offline)", CLI `koko offline NAME` parity,
+  both gated paths tested for real. Launch path returns token "0".
+- Discord Rich Presence: worker-thread IPC, silent failures, settings
+  toggle + application id field. BLOCKED on the user creating a free
+  Discord app id (like the Azure client id); everything else done.
