@@ -108,6 +108,9 @@ enum Msg {
     SaveOptions,
     SetClientId(String),
     SaveSettings,
+    SetCfKey(String),
+    RunDoctor,
+    DoctorDone(Vec<koko_core::doctor::Check>),
 }
 
 struct App {
@@ -143,6 +146,8 @@ struct App {
     max_mem: String,
     jvm_args: String,
     client_id: String,
+    cf_key: String,
+    doctor: Option<Vec<koko_core::doctor::Check>>,
     note: Option<String>,
 }
 
@@ -174,6 +179,8 @@ impl App {
         );
         let mut app = App {
             client_id: settings.ms_client_id.clone(),
+            cf_key: settings.curseforge_api_key.clone(),
+            doctor: None,
             max_mem: settings.default_max_mem_mb.to_string(),
             layout,
             settings,
@@ -471,9 +478,30 @@ impl App {
             Msg::SetClientId(s) => self.client_id = s,
             Msg::SaveSettings => {
                 self.settings.ms_client_id = self.client_id.trim().to_string();
+                self.settings.curseforge_api_key = self.cf_key.trim().to_string();
                 self.save_settings();
                 self.note = Some("saved".into());
             }
+            Msg::SetCfKey(k) => self.cf_key = k,
+            Msg::RunDoctor => {
+                let layout = self.layout.clone();
+                let s = self.settings.clone();
+                return Task::perform(
+                    async move {
+                        match service::downloader(&s) {
+                            Ok(dl) => koko_core::doctor::run_all(&layout, &dl).await,
+                            Err(e) => vec![koko_core::doctor::Check {
+                                name: "network",
+                                level: koko_core::doctor::Level::Fail,
+                                detail: e.to_string(),
+                                fix: String::new(),
+                            }],
+                        }
+                    },
+                    Msg::DoctorDone,
+                );
+            }
+            Msg::DoctorDone(c) => self.doctor = Some(c),
         }
         Task::none()
     }
@@ -1056,6 +1084,26 @@ impl App {
     }
 
     fn settings_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut checks = Column::new().spacing(2);
+        for c in self.doctor.iter().flatten() {
+            let (mark, col) = match c.level {
+                koko_core::doctor::Level::Ok => ("ok", p.ink2),
+                koko_core::doctor::Level::Warn => ("warn", p.ink),
+                koko_core::doctor::Level::Fail => ("fail", p.ink),
+            };
+            checks = checks.push(
+                text(format!("{mark}  {}  {}", c.name, c.detail))
+                    .size(design::TEXT_SM)
+                    .color(col),
+            );
+            if !c.fix.is_empty() {
+                checks = checks.push(
+                    text(format!("      {}", c.fix))
+                        .size(design::TEXT_SM)
+                        .color(p.ink3),
+                );
+            }
+        }
         column![
             heading(p, "settings"),
             label(
@@ -1063,7 +1111,15 @@ impl App {
                 "Azure client id for Microsoft sign-in (see docs/microsoft-login.md)"
             ),
             field(p, "client id", &self.client_id, Msg::SetClientId),
+            label(
+                p,
+                "CurseForge API key (optional, enables CurseForge in the CLI)"
+            ),
+            field(p, "api key", &self.cf_key, Msg::SetCfKey).secure(true),
             btn(p, "save", Kind::Primary, Some(Msg::SaveSettings)),
+            label(p, "doctor"),
+            btn(p, "run checks", Kind::Quiet, Some(Msg::RunDoctor)),
+            checks,
             label(p, format!("data folder: {}", self.layout.root().display())),
             label(
                 p,
