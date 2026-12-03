@@ -98,6 +98,11 @@ enum Msg {
     ModToggle(usize),
     ModsRefresh,
     BackupWorld(String),
+    CheckUpdates,
+    UpdatesFound(Result<Vec<koko_core::modupdate::Update>, String>),
+    ApplyUpdates,
+    UpdatesApplied(Result<String, String>),
+    UndoMods,
     SearchInput(String),
     SearchRun,
     SearchDone(Result<Vec<Hit>, String>),
@@ -139,6 +144,7 @@ struct App {
     mods: Vec<LocalMod>,
     query: String,
     hits: Vec<Hit>,
+    updates: Vec<koko_core::modupdate::Update>,
     worlds: Vec<koko_core::worlds::World>,
     shots: Vec<koko_core::worlds::Screenshot>,
     busy: bool,
@@ -203,6 +209,7 @@ impl App {
             mods: Vec::new(),
             query: String::new(),
             hits: Vec::new(),
+            updates: Vec::new(),
             worlds: Vec::new(),
             shots: Vec::new(),
             busy: false,
@@ -451,6 +458,44 @@ impl App {
                 }
             }
             Msg::Install(slug) => return self.install(slug),
+            Msg::CheckUpdates => return self.check_updates(),
+            Msg::UpdatesFound(r) => {
+                self.busy = false;
+                match r {
+                    Ok(u) => {
+                        self.note = Some(if u.is_empty() {
+                            "everything is up to date".into()
+                        } else {
+                            format!("{} updates available", u.len())
+                        });
+                        self.updates = u;
+                    }
+                    Err(e) => self.note = Some(e),
+                }
+            }
+            Msg::ApplyUpdates => return self.apply_updates(),
+            Msg::UpdatesApplied(r) => {
+                self.busy = false;
+                self.updates.clear();
+                self.note = Some(match r {
+                    Ok(m) => m,
+                    Err(e) => e,
+                });
+                self.sync_selection();
+            }
+            Msg::UndoMods => {
+                if let Some(i) = self.current() {
+                    self.note = Some(match koko_core::modupdate::latest_snapshot(i) {
+                        Some(snap) => match koko_core::modupdate::restore(i, &snap) {
+                            Ok(n) => format!("restored {n} files from the last snapshot"),
+                            Err(e) => e.to_string(),
+                        },
+                        None => "no snapshot to restore".into(),
+                    });
+                    self.updates.clear();
+                    self.sync_selection();
+                }
+            }
             Msg::Installed(r) => {
                 self.busy = false;
                 match r {
@@ -531,6 +576,51 @@ impl App {
                     .map_err(|e| e.to_string())
             },
             Msg::SearchDone,
+        )
+    }
+
+    fn check_updates(&mut self) -> Task<Msg> {
+        let Some(i) = self.current().cloned() else {
+            return Task::none();
+        };
+        if i.config.loader.kind == LoaderKind::Vanilla {
+            self.note = Some("this instance has no mod loader".into());
+            return Task::none();
+        }
+        self.busy = true;
+        let s = self.settings.clone();
+        Task::perform(
+            async move {
+                let dl = service::downloader(&s)?;
+                koko_core::modupdate::plan(&i, &Modrinth::new(dl))
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            Msg::UpdatesFound,
+        )
+    }
+
+    fn apply_updates(&mut self) -> Task<Msg> {
+        let Some(i) = self.current().cloned() else {
+            return Task::none();
+        };
+        let ups = self.updates.clone();
+        self.busy = true;
+        let s = self.settings.clone();
+        Task::perform(
+            async move {
+                let dl = service::downloader(&s)?;
+                koko_core::modupdate::apply(&i, &dl, &ups)
+                    .await
+                    .map(|_| {
+                        format!(
+                            "updated {} mods. Undo restores the snapshot taken first.",
+                            ups.len()
+                        )
+                    })
+                    .map_err(|e| e.to_string())
+            },
+            Msg::UpdatesApplied,
         )
     }
 
@@ -978,6 +1068,14 @@ impl App {
                 .align_y(iced::Center),
             );
         }
+        let mut updates_col = Column::new().spacing(2);
+        for u in &self.updates {
+            updates_col = updates_col.push(
+                text(format!("{}  ->  {}", u.old_name, u.new.filename))
+                    .size(design::TEXT_SM)
+                    .color(p.ink2),
+            );
+        }
         let mut found = Column::new().spacing(2);
         for h in &self.hits {
             found = found.push(
@@ -1008,6 +1106,23 @@ impl App {
                     .style(move |_, st| button_style(p, Kind::Quiet, st)),
             ],
             installed,
+            row![
+                btn(
+                    p,
+                    "check for updates",
+                    Kind::Quiet,
+                    (!self.busy).then_some(Msg::CheckUpdates)
+                ),
+                btn(
+                    p,
+                    "update all",
+                    Kind::Primary,
+                    (!self.busy && !self.updates.is_empty()).then_some(Msg::ApplyUpdates)
+                ),
+                btn(p, "undo last update", Kind::Quiet, Some(Msg::UndoMods)),
+            ]
+            .spacing(design::SPACE_2),
+            updates_col,
             label(p, "find on modrinth"),
             row![
                 text_input("search mods", &self.query)

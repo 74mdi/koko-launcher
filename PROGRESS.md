@@ -89,3 +89,8 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 ## Crash helper rules
 
 - Added Mixin failure and wrong-Minecraft-version detection. Tested with short synthetic log lines written from memory of how these errors look, not captured real crash logs. Still no one-click fixes, mod bisector or redacted report export.
+
+## 2026-12-03 ~01:45 UTC - mod updates in the UI (tested live)
+- Mods tab now has check/apply/undo for mod updates: "check for updates" lists pending updates (jar -> jar), "update all" applies them (snapshot taken first), "undo last update" restores the snapshot.
+- Tested live in the UI under Xvfb with a demo Fabric 1.20.1 instance: Sodium 0.5.9 -> 0.5.13 found via Modrinth, applied (jar swapped on disk), undone (0.5.9 restored). Real screenshots captured.
+- Status: tested.
