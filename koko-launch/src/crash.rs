@@ -9,6 +9,8 @@ pub enum CrashKind {
     GraphicsDriver,
     ShaderFailure,
     JvmCrash,
+    MixinFailure,
+    WrongGameVersion,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +96,29 @@ pub fn analyze(log: &str) -> Vec<CrashHint> {
             advice: "Turn off the shader pack, or switch to a pack that matches your Minecraft version and graphics card.".into(),
         });
     }
+    if has("MixinApplyError")
+        || has("Mixin apply failed")
+        || has("InvalidMixinException")
+        || has("Mixin transformation of")
+        || has("Critical injection failure")
+    {
+        out.push(CrashHint {
+            kind: CrashKind::MixinFailure,
+            title: "A mod failed to patch the game".into(),
+            advice: "Two mods may clash, or one was built for a different Minecraft or loader version. The mod named next to the Mixin error is the first one to update or remove.".into(),
+        });
+    }
+    if has("is not compatible with Minecraft")
+        || has("requires version") && has("of minecraft")
+        || has("Mod requires minecraft")
+        || has("Unsupported Minecraft version")
+    {
+        out.push(CrashHint {
+            kind: CrashKind::WrongGameVersion,
+            title: "A mod is built for another Minecraft version".into(),
+            advice: "Get the build of that mod that matches this instance's Minecraft version, or remove it.".into(),
+        });
+    }
     if has("hs_err_pid") || has("A fatal error has been detected by the Java Runtime Environment") {
         out.push(CrashHint {
             kind: CrashKind::JvmCrash,
@@ -126,6 +151,19 @@ mod tests {
         let h = analyze(log);
         assert_eq!(h[0].kind, CrashKind::WrongJava);
         assert!(h[0].advice.contains("Java 21"));
+    }
+
+    #[test]
+    fn mixin_and_game_version() {
+        assert_eq!(
+            kinds("org.spongepowered.asm.mixin.transformer.throwables.MixinApplyError: Mixin [x.mixins.json:Y] FAILED"),
+            vec![CrashKind::MixinFailure]
+        );
+        assert_eq!(
+            kinds("Mod 'foo' is not compatible with Minecraft 1.20.4"),
+            vec![CrashKind::WrongGameVersion]
+        );
+        assert!(kinds("all fine").is_empty());
     }
 
     #[test]

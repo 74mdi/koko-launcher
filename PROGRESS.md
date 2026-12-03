@@ -85,3 +85,7 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 ## Safe mod updates
 
 - `koko mods update <instance>` (dry run), `--apply` (snapshots the mods folder first), `koko mods undo <instance>`. Modrinth only. Tested: unit test for snapshot/restore, and a real run against live Modrinth (Sodium 0.5.9 to 0.5.13 on Fabric 1.20.1, apply, undo). Not done: window UI for it, CurseForge updates, dependency-aware updates.
+
+## Crash helper rules
+
+- Added Mixin failure and wrong-Minecraft-version detection. Tested with short synthetic log lines written from memory of how these errors look, not captured real crash logs. Still no one-click fixes, mod bisector or redacted report export.
