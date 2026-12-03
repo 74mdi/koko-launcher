@@ -187,3 +187,12 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 
 - Tagged and released v0.1.3 (12 feature commits since v0.1.2). Verified: tarball+AppImage checksums OK, koko --version = 0.1.3, doctor passes, package-test.sh v0.1.3 green, AppImage boots to full UI under Xvfb.
 - First use of generated release notes exposed a real bug: the publish job's checkout was shallow (--depth=1, no tags), so the notes were empty. Fixed by adding fetch-depth: 0 to the publish job checkout, and patched the v0.1.3 release body with the correctly generated notes (verified on the release page).
+
+## 2026-12-03 - browse icons, details pages, instance icons (user request)
+
+- Mod browse results show each project's real Modrinth icon (downloaded async, cached per session). TESTED live (Sodium search, icons rendered).
+- Details page: clicking "details" on any hit opens a Prism-style project page: icon, author, download count, description, install button and the full readme. The markdown body is cleaned into readable plain text (HTML/comments/images stripped, links inlined) - NOT a rich renderer; labeled as such. Unit tests for the cleaner; TESTED live on Sodium's readme.
+- Browse now covers mods, modpacks AND shaders (kind picker above the search box). Install flows: mod -> mods dir (existing), shader -> shaderpacks dir, modpack -> downloads the .mrpack and imports it as a NEW instance. All three TESTED live: Complementary Reimagined shader zip landed in shaderpacks/; Complementary SMP Modpack installed as a new instance (360 MB of files downloaded, appears in sidebar).
+- Instance icons in the sidebar: uses instance.cfg icon or an icon.png dropped into the instance folder (Prism convention); options tab has a path field + set/clear buttons that copy the image in. TESTED live (generated png shown on the instance card).
+- Fix: mods list reloads after a modpack install swaps the instances list (was showing the previous instance's mods).
+- CurseForge icons/details work through the same rendering path once the user supplies a CurseForge API key; live CF testing still blocked on that key (user-only).
