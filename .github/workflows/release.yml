@@ -63,6 +63,21 @@ jobs:
           sed -i 's#path: ../..#path: .#' flatpak.yml
           flatpak-builder --user --force-clean --repo=repo build flatpak.yml
           flatpak build-bundle repo "dist/koko-launcher-${{ needs.version.outputs.v }}.flatpak" dev.koko.KokoLauncher
+      - name: Smoke test rpm, AppImage and Flatpak
+        run: |
+          v="${{ needs.version.outputs.v }}"
+          mkdir -p /tmp/rpmroot && cd /tmp/rpmroot && rpm2cpio "$GITHUB_WORKSPACE"/dist/koko-launcher-*.rpm | cpio -idm --quiet
+          ./usr/bin/koko --version | grep -q "${v//-/.}\|$v"
+          ./usr/bin/koko doctor > /dev/null
+          echo "rpm: koko runs"
+          cd /tmp && cp "$GITHUB_WORKSPACE/dist/Koko_Launcher-$v-x86_64.AppImage" app.AppImage && chmod +x app.AppImage
+          ./app.AppImage --appimage-extract > /dev/null
+          ./squashfs-root/usr/bin/koko --version | grep -q "$v"
+          ./squashfs-root/usr/bin/koko doctor > /dev/null
+          echo "AppImage: extracted koko runs"
+          flatpak install --user -y --noninteractive "$GITHUB_WORKSPACE/dist/koko-launcher-$v.flatpak"
+          flatpak run --command=koko dev.koko.KokoLauncher --version | grep -q "$v"
+          echo "Flatpak: koko runs in the sandbox"
       - name: PKGBUILD
         run: |
           sed "s/^pkgver=.*/pkgver=$(echo '${{ needs.version.outputs.v }}' | tr - _)/" packaging/arch/PKGBUILD > dist/PKGBUILD
@@ -137,6 +152,20 @@ jobs:
           cd packaging/windows
           "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION=$v -DGUI="..\\..\\target\\release\\koko-launcher.exe" -DCLI="..\\..\\target\\release\\koko.exe" koko-launcher.nsi
           cp koko-launcher-$v-setup.exe ../../dist/
+      - name: Smoke test installer and zip
+        run: |
+          v="${{ needs.version.outputs.v }}"
+          cd dist
+          "./koko-launcher-$v-setup.exe" //S
+          inst="$LOCALAPPDATA/Programs/Koko Launcher"
+          for i in 1 2 3 4 5 6 7 8 9 10; do test -f "$inst/koko.exe" && break; sleep 2; done
+          "$inst/koko.exe" --version | grep -q "$v"
+          "$inst/koko.exe" doctor > /dev/null
+          echo "NSIS: installed koko.exe runs"
+          "$inst/uninstall.exe" //S
+          powershell -Command "Expand-Archive -Path koko-launcher-$v-windows-x86_64.zip -DestinationPath ../zipcheck -Force"
+          ../zipcheck/koko.exe --version | grep -q "$v"
+          echo "zip: koko.exe runs"
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/* }
 
@@ -155,6 +184,14 @@ jobs:
           packaging/macos/bundle.sh target/release/koko-launcher target/release/koko "${{ needs.version.outputs.v }}" dist
           ditto -c -k --keepParent "dist/Koko Launcher.app" "dist/koko-launcher-${{ needs.version.outputs.v }}-macos-arm64-app.zip"
           rm -rf "dist/Koko Launcher.app"
+      - name: Smoke test dmg
+        run: |
+          v="${{ needs.version.outputs.v }}"
+          hdiutil attach "dist/koko-launcher-$v-macos-arm64.dmg" -mountpoint /tmp/kokodmg -nobrowse -quiet
+          "/tmp/kokodmg/Koko Launcher.app/Contents/MacOS/koko" --version | grep -q "$v"
+          "/tmp/kokodmg/Koko Launcher.app/Contents/MacOS/koko" doctor > /dev/null
+          hdiutil detach /tmp/kokodmg -quiet
+          echo "dmg: koko runs from the mounted image"
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: dist/* }
 
