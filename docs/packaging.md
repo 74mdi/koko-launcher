@@ -14,3 +14,14 @@ Not done: code signing on Windows, notarization on macOS, a Flathub submission. 
 ## First rc findings (v0.1.0-rc.1)
 
 The whole matrix built on the first tag run. Downloading the artifacts showed the Linux binary needed a newer glibc than Ubuntu 22.04 has, because the job ran on `ubuntu-latest`. The Linux job now runs on `ubuntu-22.04` so the deb, rpm, AppImage and tarball load on older distros.
+
+## SBOM and provenance (since v0.1.1-rc.1)
+
+Each release carries `koko-launcher-sbom.spdx.json` (SPDX, generated from the repo with syft) and a GitHub build provenance attestation for every file, which is Sigstore-backed. Verify a download with:
+
+```
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify koko-launcher_0.1.1_amd64.deb --repo 74mdi/koko-launcher
+```
+
+Checked on v0.1.1-rc.1: the SBOM is attached and the attestation API returns an entry for the first file in SHA256SUMS. I have not run `gh attestation verify` itself. This is not code signing: Windows and macOS builds still trigger OS warnings.
