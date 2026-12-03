@@ -270,6 +270,34 @@ impl Modrinth {
         Ok(out)
     }
 
+    /// Which of these sha1s are published Modrinth files. Unknown hashes are left out.
+    pub async fn identify(&self, sha1s: &[String]) -> Result<BTreeMap<String, Version>, CoreError> {
+        if sha1s.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let body = serde_json::json!({"hashes": sha1s, "algorithm": "sha1"});
+        let r = self
+            .dl
+            .client()
+            .post(format!("{}/version_files", self.base))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        if !r.status().is_success() {
+            return Err(CoreError::Invalid(format!(
+                "modrinth answered http {}",
+                r.status().as_u16()
+            )));
+        }
+        let text = r
+            .text()
+            .await
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        serde_json::from_str(&text).map_err(|e| CoreError::Config(format!("modrinth reply: {e}")))
+    }
+
     /// For each installed file's sha1, the newest matching version, when it differs from the installed one.
     pub async fn updates(
         &self,

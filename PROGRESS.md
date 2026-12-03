@@ -340,3 +340,9 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Fix from the new Windows CI job: two test assertions that assumed Unix paths and a refused (not timed-out) connection. Those were test bugs, not product bugs.
 - Already existed before this item: groups, notes, icons, playtime, last played in the UI and config, import from Prism/MultiMC/mrpack/CurseForge, export to mrpack.
 - Not done in this part: drag and drop, import from ATLauncher/official launcher/TLauncher, export to CurseForge zip, search box in the UI, per-instance overrides view in the UI, Windows and macOS shortcuts.
+
+## Phase 2: mods (CLI, part 1)
+- `koko mods list --json`, `enable|disable <instance> <file or id>` (an id that matches several jars is refused), `verify` (sha1 of every jar against Modrinth's version_files, reports published or unknown), `export-list` (plain text or --json).
+- Tested: `identify` against a local mock (known, unknown and error cases, no request for an empty list). By hand: enable/disable round trip, id matching, bad name error. `verify` against live Modrinth with two fake jars correctly said unknown; a real published jar was not tried here.
+- Already existed: dependency-aware install, update with snapshot and undo, loadouts, bisect, duplicate detection, CurseForge add.
+- Not done: GUI bisect, dependency graph view, changelog display for updates, modpack update diffs, client/server side flag.

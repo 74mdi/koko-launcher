@@ -18,7 +18,7 @@ pub struct Update {
     pub new_version: String,
 }
 
-fn sha1_of(p: &Path) -> Result<String, CoreError> {
+pub fn sha1_of(p: &Path) -> Result<String, CoreError> {
     let mut f = fs::File::open(p)?;
     let mut h = Sha1::new();
     let mut buf = [0u8; 64 * 1024];

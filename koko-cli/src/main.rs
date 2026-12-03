@@ -304,6 +304,24 @@ enum Cmd {
 enum ModsCmd {
     List {
         instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Turn a mod on. Matches by file name or mod id. Renames x.jar.disabled to x.jar.
+    Enable { instance: String, which: String },
+    /// Turn a mod off without deleting it (x.jar becomes x.jar.disabled).
+    Disable { instance: String, which: String },
+    /// Check each jar against Modrinth by hash. A jar Modrinth does not know is not necessarily bad: it may come from elsewhere or be edited.
+    Verify {
+        instance: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the installed mods as plain text, one per line, for sharing.
+    ExportList {
+        instance: String,
+        #[arg(long)]
+        json: bool,
     },
     Search {
         query: String,
@@ -313,10 +331,7 @@ enum ModsCmd {
         loader: Option<String>,
     },
     /// Install a Modrinth project and the mods it needs.
-    Add {
-        instance: String,
-        project: String,
-    },
+    Add { instance: String, project: String },
     /// Show which Modrinth mods have newer versions. Add --apply to update (a snapshot is taken first).
     Update {
         instance: String,
@@ -324,9 +339,7 @@ enum ModsCmd {
         apply: bool,
     },
     /// Put the mods folder back to the newest snapshot.
-    Undo {
-        instance: String,
-    },
+    Undo { instance: String },
     /// Save, apply, list or delete named mod loadouts.
     Loadouts {
         instance: String,
@@ -347,10 +360,7 @@ enum ModsCmd {
         loader: Option<String>,
     },
     /// Install a CurseForge mod by its numeric id, with its required dependencies.
-    CfAdd {
-        instance: String,
-        mod_id: u64,
-    },
+    CfAdd { instance: String, mod_id: u64 },
 }
 
 #[derive(Subcommand)]
@@ -1059,7 +1069,14 @@ async fn run(cli: Cli) -> R<()> {
 
 async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
     if !settings.allows_network(koko_core::settings::NetPurpose::ModApis)
-        && !matches!(cmd, ModsCmd::List { .. } | ModsCmd::Loadouts { .. })
+        && !matches!(
+            cmd,
+            ModsCmd::List { .. }
+                | ModsCmd::Loadouts { .. }
+                | ModsCmd::Enable { .. }
+                | ModsCmd::Disable { .. }
+                | ModsCmd::ExportList { .. }
+        )
     {
         return Err("mod APIs are switched off in settings".into());
     }
@@ -1199,9 +1216,17 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
                 }
             }
         }
-        ModsCmd::List { instance } => {
+        ModsCmd::List { instance, json } => {
             let inst = find(layout, &instance)?;
             let list = koko_core::mods::list(&inst.mods_dir());
+            if json {
+                let rows: Vec<_> = list
+                    .iter()
+                    .map(|m| serde_json::json!({"file": m.file_name, "enabled": m.enabled, "id": m.meta.id, "name": m.meta.name, "version": m.meta.version, "loader": m.meta.loader}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+                return Ok(());
+            }
             for m in &list {
                 println!(
                     "{} {:<40} {:<24} {}",
@@ -1213,6 +1238,70 @@ async fn mods(layout: &Layout, settings: &Settings, cmd: ModsCmd) -> R<()> {
             }
             for (id, files) in koko_core::mods::duplicates(&list) {
                 eprintln!("duplicate mod {id}: {}", files.join(", "));
+            }
+        }
+        ModsCmd::Enable { instance, which } => toggle_mod(layout, &instance, &which, true)?,
+        ModsCmd::Disable { instance, which } => toggle_mod(layout, &instance, &which, false)?,
+        ModsCmd::Verify { instance, json } => {
+            let inst = find(layout, &instance)?;
+            let list = koko_core::mods::list(&inst.mods_dir());
+            let mut hashes = Vec::new();
+            for m in &list {
+                hashes.push(koko_core::modupdate::sha1_of(&m.path)?);
+            }
+            let mr = koko_core::modrinth::Modrinth::new(downloader(settings)?);
+            let known = mr.identify(&hashes).await?;
+            let rows: Vec<_> = list
+                .iter()
+                .zip(&hashes)
+                .map(|(m, h)| match known.get(h) {
+                    Some(v) => serde_json::json!({"file": m.file_name, "status": "published", "project": v.project_id, "version": v.version_number}),
+                    None => serde_json::json!({"file": m.file_name, "status": "unknown"}),
+                })
+                .collect();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else {
+                for r in &rows {
+                    println!(
+                        "{:<10} {}",
+                        r["status"].as_str().unwrap_or(""),
+                        r["file"].as_str().unwrap_or("")
+                    );
+                }
+                let unknown = rows.iter().filter(|r| r["status"] == "unknown").count();
+                println!(
+                    "{} of {} jars match a file published on Modrinth",
+                    rows.len() - unknown,
+                    rows.len()
+                );
+            }
+        }
+        ModsCmd::ExportList { instance, json } => {
+            let inst = find(layout, &instance)?;
+            let list = koko_core::mods::list(&inst.mods_dir());
+            let lines: Vec<String> = list
+                .iter()
+                .filter(|m| m.enabled)
+                .map(|m| {
+                    let name = if m.meta.name.is_empty() {
+                        &m.meta.id
+                    } else {
+                        &m.meta.name
+                    };
+                    if m.meta.version.is_empty() {
+                        format!("{name} ({})", m.file_name)
+                    } else {
+                        format!("{name} {} ({})", m.meta.version, m.file_name)
+                    }
+                })
+                .collect();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&lines)?);
+            } else {
+                for l in lines {
+                    println!("{l}");
+                }
             }
         }
         ModsCmd::Search { query, mc, loader } => {
@@ -1697,4 +1786,54 @@ fn instance_cmd(layout: &Layout, cmd: InstanceCmd) -> Result<(), Box<dyn std::er
         }
     }
     Ok(())
+}
+
+/// Enable or disable one mod, matched by exact file name or by mod id. An id that matches
+/// several jars is refused instead of guessing.
+fn toggle_mod(
+    layout: &Layout,
+    instance: &str,
+    which: &str,
+    enable: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let inst = find(layout, instance)?;
+    let list = koko_core::mods::list(&inst.mods_dir());
+    let w = which.to_lowercase();
+    let by_file: Vec<_> = list
+        .iter()
+        .filter(|m| {
+            let f = m.file_name.to_lowercase();
+            f == w || f.strip_suffix(".disabled") == Some(w.as_str())
+        })
+        .collect();
+    let hits = if by_file.is_empty() {
+        list.iter()
+            .filter(|m| !m.meta.id.is_empty() && m.meta.id.eq_ignore_ascii_case(which))
+            .collect()
+    } else {
+        by_file
+    };
+    match hits.as_slice() {
+        [] => Err(format!("no mod matches {which}. See: koko mods list {instance}").into()),
+        [m] => {
+            let to = koko_core::mods::set_enabled(m, enable)?;
+            println!(
+                "{} {}",
+                if enable { "enabled" } else { "disabled" },
+                to.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            );
+            Ok(())
+        }
+        many => Err(format!(
+            "{which} matches {} jars ({}). Use the exact file name",
+            many.len(),
+            many.iter()
+                .map(|m| m.file_name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .into()),
+    }
 }
