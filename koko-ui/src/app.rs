@@ -195,6 +195,10 @@ enum Msg {
     SaveSettings,
     SetCfKey(String),
     ApkPath(String),
+    AutoUpdate,
+    AutoUpdateDone(Vec<String>),
+    ToggleAutoKoko(bool),
+    ToggleAutoMcpe(bool),
     ImportApk,
     ImportDone(Result<(), String>),
     SetDiscordId(String),
@@ -335,6 +339,13 @@ impl App {
             tasks.push(Task::perform(
                 async { tokio::time::sleep(std::time::Duration::from_millis(400)).await },
                 |_| Msg::GoFullscreen,
+            ));
+        }
+        if settings.allows_network(koko_core::settings::NetPurpose::UpdateCheck) {
+            // Let the window come up first; updates are never urgent.
+            tasks.push(Task::perform(
+                async { tokio::time::sleep(std::time::Duration::from_secs(4)).await },
+                |_| Msg::AutoUpdate,
             ));
         }
         let task = Task::batch(tasks);
@@ -987,6 +998,79 @@ impl App {
             Msg::SetCfKey(k) => self.cf_key = k,
             Msg::SetDiscordId(v) => self.discord_id = v,
             Msg::ApkPath(v) => self.apk_path = v,
+            Msg::ToggleAutoKoko(on) => {
+                self.settings.auto_update_koko = on;
+                self.save_settings();
+            }
+            Msg::ToggleAutoMcpe(on) => {
+                self.settings.auto_update_mcpelauncher = on;
+                self.save_settings();
+            }
+            Msg::AutoUpdate => {
+                // Never touch anything while a game is starting or playing.
+                if self.running || self.bedrock_busy || koko_core::bedrock::is_running() {
+                    return Task::none();
+                }
+                let settings = self.settings.clone();
+                let root = self.layout.root.clone();
+                let has_bedrock = self.instances.iter().any(|i| i.is_bedrock());
+                let stream = iced::stream::channel(
+                    16,
+                    async move |mut out: iced::futures::channel::mpsc::Sender<Msg>| {
+                        use iced::futures::SinkExt;
+                        let mut notes = Vec::new();
+                        if let Ok(dl) = service::downloader(&settings) {
+                            if settings.auto_update_koko {
+                                match koko_core::update::apply(&dl, env!("CARGO_PKG_VERSION")).await
+                                {
+                                    Ok(m) if m.contains("already the latest") => {}
+                                    Ok(m) => notes.push(m),
+                                    Err(e) => notes.push(format!("Koko update: {e}")),
+                                }
+                            }
+                            if settings.auto_update_mcpelauncher && has_bedrock {
+                                match koko_core::bedrock::check_update(&dl, &root).await {
+                                    Ok(Some(rel)) => {
+                                        let tx =
+                                            std::sync::Arc::new(std::sync::Mutex::new(out.clone()));
+                                        let cb: koko_download::OnProgress = std::sync::Arc::new(
+                                            move |p: koko_download::Progress| {
+                                                if let Ok(mut tx) = tx.lock() {
+                                                    let _ = tx.try_send(Msg::BedrockProgress(
+                                                        p.bytes_done,
+                                                        p.bytes_total,
+                                                    ));
+                                                }
+                                            },
+                                        );
+                                        match koko_core::bedrock::update(&root, &dl, &rel, Some(cb))
+                                            .await
+                                        {
+                                            Ok(_) => notes.push(format!(
+                                                "mcpelauncher updated to v{}",
+                                                rel.version
+                                            )),
+                                            Err(e) => notes.push(format!(
+                                                "mcpelauncher update failed, the previous copy is kept: {e}"
+                                            )),
+                                        }
+                                    }
+                                    Ok(None) => {}
+                                    Err(e) => notes.push(format!("mcpelauncher update check: {e}")),
+                                }
+                            }
+                        }
+                        let _ = out.send(Msg::AutoUpdateDone(notes)).await;
+                    },
+                );
+                return Task::stream(stream);
+            }
+            Msg::AutoUpdateDone(notes) => {
+                self.bedrock_dl = None;
+                if !notes.is_empty() {
+                    self.note = Some(notes.join(" | "));
+                }
+            }
             Msg::ImportApk => {
                 let Some(b) = koko_core::bedrock::detect(&self.layout.root) else {
                     self.note = Some("press play first so Koko gets mcpelauncher".into());
@@ -2492,6 +2576,14 @@ impl App {
             btn(p, "run checks", Kind::Quiet, Some(Msg::RunDoctor)),
             checks,
             label(p, "updates"),
+            toggler(self.settings.auto_update_koko)
+                .label("update Koko automatically (checksum verified, never during a launch)")
+                .on_toggle(Msg::ToggleAutoKoko)
+                .text_size(design::TEXT_BASE),
+            toggler(self.settings.auto_update_mcpelauncher)
+                .label("keep mcpelauncher up to date for Bedrock")
+                .on_toggle(Msg::ToggleAutoMcpe)
+                .text_size(design::TEXT_BASE),
             btn(
                 p,
                 "check for updates",

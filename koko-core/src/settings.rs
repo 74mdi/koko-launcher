@@ -20,6 +20,10 @@ pub struct Settings {
     /// `vanilla`, `performance` or `modded`.
     pub jvm_preset: String,
     pub check_launcher_updates: bool,
+    /// Download, verify and install a newer Koko release by itself when one is found.
+    pub auto_update_koko: bool,
+    /// Keep the official mcpelauncher build current for Bedrock instances.
+    pub auto_update_mcpelauncher: bool,
     pub fetch_version_manifest: bool,
     pub fetch_mod_apis: bool,
     /// Turns off every network request the launcher makes on its own.
@@ -51,6 +55,8 @@ impl Default for Settings {
             default_max_mem_mb: 4096,
             jvm_preset: "vanilla".into(),
             check_launcher_updates: true,
+            auto_update_koko: true,
+            auto_update_mcpelauncher: true,
             fetch_version_manifest: true,
             fetch_mod_apis: true,
             offline_mode: false,

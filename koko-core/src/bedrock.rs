@@ -364,6 +364,20 @@ pub async fn install(
     Ok(Backend::Managed(target))
 }
 
+/// Whether a Bedrock game (mcpelauncher-client) is running right now.
+/// Updates wait while it is. Linux only; elsewhere always false.
+pub fn is_running() -> bool {
+    std::fs::read_dir("/proc")
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                std::fs::read_to_string(e.path().join("comm"))
+                    .map(|c| c.trim().starts_with("mcpelauncher-cl"))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
 /// A newer official build found upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpstreamRelease {
