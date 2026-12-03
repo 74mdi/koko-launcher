@@ -34,6 +34,7 @@ pub mod update;
 pub mod uri;
 pub mod util;
 pub mod worlds;
+pub mod wrappers;
 
 pub use instance::{Instance, InstanceConfig, Loader, LoaderKind};
 pub use layout::Layout;

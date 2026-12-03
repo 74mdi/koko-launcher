@@ -16,6 +16,8 @@ pub struct Ready {
     pub command: LaunchCommand,
     pub env: HashMap<String, String>,
     pub java: JavaInstall,
+    /// Plain notes about helpers that were skipped.
+    pub notes: Vec<String>,
 }
 
 /// Extra JVM flag presets from the settings page.
@@ -147,12 +149,29 @@ pub async fn prepare(
             command.args = parts;
         }
     }
-    let env: HashMap<String, String> = cfg
-        .env
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    Ok(Ready { command, env, java })
+    let helpers = crate::wrappers::compose(
+        &cfg.tools,
+        cfg.force_x11,
+        cfg!(target_os = "linux"),
+        crate::wrappers::on_path,
+    );
+    if !helpers.prefix.is_empty() {
+        let mut parts = helpers.prefix;
+        let program = parts.remove(0);
+        parts.push(command.program.display().to_string());
+        parts.extend(std::mem::take(&mut command.args));
+        command.program = program.into();
+        command.args = parts;
+    }
+    let mut env: HashMap<String, String> = helpers.env;
+    // The instance's own variables win over a helper's.
+    env.extend(cfg.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    Ok(Ready {
+        command,
+        env,
+        java,
+        notes: helpers.notes,
+    })
 }
 
 #[cfg(test)]

@@ -308,3 +308,10 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - Unit tested: second instance makes zero requests and shares an inode, damaged entry is not used, hostile hash cannot escape the store.
 - Not tested: against real Mojang/Modrinth servers at scale, Windows hard links (falls back to copy), per-chunk parallel ranges for one big file (not built).
 - Flaky: koko-launch `streams_both_outputs_and_the_exit_code` failed again once in a full workspace run; not reproduced in 100+ isolated loops. Root cause still unknown.
+
+## Launch robustness (Phase 1 item 5, part 1)
+- New `koko-core/src/wrappers.rs`: per-instance `tools` (gamemode, mangohud, prime) and `force_x11` (runs the game under `env -u WAYLAND_DISPLAY` on Linux). A missing helper is skipped with a note, never a failed launch. `koko launch-options [INSTANCE] [--tools a,b] [--force-x11 on|off] [--available] [--json]`.
+- Unit tested: compose order, missing tool, prime env only on Linux, X11 prefix, unknown id. CLI tested by hand: set and read back across runs, bad tool name rejected, --available --json.
+- NOT tested: an actual launch under gamemoderun, mangohud, or on a Wayland session or NVIDIA GPU (none on this machine).
+- Already present before this: Java auto-pick by required major with managed Adoptium download, memory suggestion (UI), JVM presets (performance, modded), free-form wrapper string.
+- Not done: UI controls for tools and X11, memory auto-tune applied at launch when unset, system-GLFW Wayland path.

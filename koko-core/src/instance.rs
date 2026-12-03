@@ -85,6 +85,12 @@ pub struct InstanceConfig {
     /// A command that wraps the Java command, e.g. `gamemoderun`.
     #[serde(default)]
     pub wrapper: String,
+    /// Helpers to run the game under: `gamemode`, `mangohud`, `prime`.
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// Hide the Wayland display from the game so it runs through XWayland (Linux).
+    #[serde(default)]
+    pub force_x11: bool,
     /// Seconds since the Unix epoch.
     #[serde(default)]
     pub created: u64,
@@ -114,6 +120,8 @@ impl InstanceConfig {
             pre_launch: String::new(),
             post_exit: String::new(),
             wrapper: String::new(),
+            tools: Vec::new(),
+            force_x11: false,
             created: now(),
             last_played: 0,
             play_time_secs: 0,

@@ -128,6 +128,22 @@ enum Cmd {
     },
     /// List the Java installs found on this machine.
     Java,
+    /// Show or set launch helpers for an instance: gamemode, mangohud, prime, X11 fallback.
+    LaunchOptions {
+        /// Instance name. Leave out with --available to list the helpers.
+        instance: Option<String>,
+        /// Helpers to run under, comma separated (gamemode,mangohud,prime). Empty string clears them.
+        #[arg(long)]
+        tools: Option<String>,
+        /// Hide the Wayland display from the game (on or off).
+        #[arg(long)]
+        force_x11: Option<String>,
+        /// List the known helpers and whether each is installed.
+        #[arg(long)]
+        available: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Check GitHub for a newer release of Koko Launcher itself. Add --apply to install it (Linux only).
     Update {
         #[arg(long)]
@@ -582,6 +598,85 @@ async fn run(cli: Cli) -> R<()> {
         Cmd::Accounts => account_cmd(&layout, AccountCmd::List { json: false })?,
         Cmd::Account { cmd } => account_cmd(&layout, cmd)?,
         Cmd::Launch { name, server } => launch(&layout, &settings, &name, server).await?,
+        Cmd::LaunchOptions {
+            instance,
+            tools,
+            force_x11,
+            available,
+            json,
+        } => {
+            use koko_core::wrappers::{on_path, TOOLS};
+            if available || instance.is_none() {
+                let rows: Vec<_> = TOOLS
+                    .iter()
+                    .map(|t| {
+                        let found = t.program.is_empty() || on_path(t.program);
+                        serde_json::json!({"id": t.id, "installed": found, "about": t.about})
+                    })
+                    .collect();
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&rows)?);
+                } else {
+                    for r in &rows {
+                        println!(
+                            "{:<10} {:<14} {}",
+                            r["id"].as_str().unwrap_or(""),
+                            if r["installed"] == true {
+                                "installed"
+                            } else {
+                                "not found"
+                            },
+                            r["about"].as_str().unwrap_or("")
+                        );
+                    }
+                }
+                return Ok(());
+            }
+            let mut inst = find(&layout, &instance.unwrap_or_default())?;
+            if let Some(t) = tools {
+                let list: Vec<String> = t
+                    .split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                if let Some(bad) = list
+                    .iter()
+                    .find(|x| !TOOLS.iter().any(|k| k.id == x.as_str()))
+                {
+                    return Err(
+                        format!("unknown tool {bad}. Known: gamemode, mangohud, prime").into(),
+                    );
+                }
+                inst.config.tools = list;
+            }
+            if let Some(x) = force_x11 {
+                inst.config.force_x11 = match x.as_str() {
+                    "on" | "true" => true,
+                    "off" | "false" => false,
+                    _ => return Err("--force-x11 takes on or off".into()),
+                };
+            }
+            inst.save()?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"instance": inst.config.name, "tools": inst.config.tools, "force_x11": inst.config.force_x11})
+                );
+            } else {
+                println!(
+                    "tools     {}",
+                    if inst.config.tools.is_empty() {
+                        "none".into()
+                    } else {
+                        inst.config.tools.join(", ")
+                    }
+                );
+                println!(
+                    "force x11 {}",
+                    if inst.config.force_x11 { "on" } else { "off" }
+                );
+            }
+        }
         Cmd::Java => {
             for j in koko_core::java::detect(&layout).await {
                 println!(
@@ -1080,6 +1175,9 @@ async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option
         ready.java.version,
         ready.java.path.display()
     );
+    for n in &ready.notes {
+        eprintln!("note: {n}");
+    }
     eprintln!("{}", ready.command.display_redacted(&access_token));
     let started = koko_core::instance::now();
     let (tx, mut rx) = mpsc::unbounded_channel();
