@@ -470,3 +470,4 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Launcher-wide 3 (part): tasks bar with pause/cancel/retry for launches
 - See docs/tasks.md. Engine pause gate tested; GUI run for real. Not done: multi-task list, other operations, CLI twin.
 - GUI: JVM preset buttons and optimized-mods button in the Java options tab (docs/optimize.md).
+- Launcher-wide 2 (part): settings search in Ctrl+K; docs/keyboard.md lists what is not done (screen reader, Tab order audit).

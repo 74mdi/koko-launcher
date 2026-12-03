@@ -687,6 +687,7 @@ impl App {
             }
             Msg::Tab(t) => {
                 self.tab = t;
+                self.page = Page::Instances;
                 if t == Tab::Worlds {
                     self.reload_worlds();
                 }
@@ -1985,6 +1986,30 @@ impl App {
         v.push(("Go to Instances".into(), Msg::Go(Page::Instances)));
         v.push(("Go to Account".into(), Msg::Go(Page::Account)));
         v.push(("Go to Settings".into(), Msg::Go(Page::Settings)));
+        // Settings search: each setting is a palette entry that jumps to where it lives.
+        for (name, page) in [
+            ("Setting: Microsoft client id", Page::Settings),
+            ("Setting: CurseForge API key", Page::Settings),
+            ("Setting: Discord game status", Page::Settings),
+            ("Setting: what happens when a game starts", Page::Settings),
+            ("Setting: automatic Koko updates", Page::Settings),
+            ("Setting: crash notifications", Page::Settings),
+            (
+                "Setting: keep mcpelauncher up to date (Bedrock)",
+                Page::Settings,
+            ),
+        ] {
+            v.push((name.into(), Msg::Go(page)));
+        }
+        for name in [
+            "Setting: Java version for this instance",
+            "Setting: memory for this instance",
+            "Setting: JVM flag presets",
+            "Setting: install optimized mods",
+            "Setting: Bedrock window size, GPU, graphics and game options",
+        ] {
+            v.push((name.into(), Msg::Tab(Tab::Options)));
+        }
         v.push(("Toggle light and dark theme".into(), Msg::ToggleTheme));
         v.push(("Open instance folder".into(), Msg::OpenFolder));
         v.push(("Run doctor".into(), Msg::RunDoctor));
