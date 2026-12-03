@@ -367,3 +367,9 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 - `koko-core::nbt` (generic, bounds-checked, depth-limited NBT tree) and `koko server-list <inst> [add|remove|move] [--json]`. Unknown fields in servers.dat are kept; the game's file is copied once to servers.dat_old before the first change.
 - Unit tested (round trip of every tag type, garbage input, field preservation). CLI run by hand on a real instance dir. Not tested: opening the edited list in the real game.
 - NOT done: quick-join, local server, scheduled backups, GUI world browser. The NBT parser has no fuzz target yet.
+
+## Phase 2: quick-join and local server
+- `koko launch <inst> --server <addr|name|position>`: a saved name or position from `server-list` resolves to its address (the --server flag itself already existed and is command-line unit tested). Not tested: joining in the real game.
+- `koko local-server setup|run|list`: resolves and downloads the official server jar (vanilla via Mojang manifest, sha1 checked; Paper via fill.papermc.io, sha256 checked; Fabric via meta.fabricmc.net). Picks or downloads the right Java. The EULA is never accepted for the user: `--accept-eula` after reading it.
+- TESTED FOR REAL on Linux x64: vanilla 1.21.4 setup, run (managed Java 21 downloaded), "Done" in 12 s, `koko ping localhost` returned 1.21.4 0/20. Paper and Fabric 1.21.4 jars downloaded; only vanilla was started. Unit tests only cover kind parsing and EULA handling (no mocked resolver yet).
+- NOT done: scheduled backups, GUI for local servers, Geyser template.

@@ -18,6 +18,7 @@ pub mod java;
 pub mod launcher;
 pub mod layout;
 pub mod loadouts;
+pub mod localserver;
 pub mod lockfile;
 pub mod logs;
 pub mod modrinth;

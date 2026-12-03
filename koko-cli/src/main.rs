@@ -37,6 +37,29 @@ enum ServerListCmd {
 }
 
 #[derive(Subcommand)]
+enum LocalServerCmd {
+    /// Download the server jar into <data>/servers/<name>. Kind: vanilla, paper or fabric.
+    Setup {
+        name: String,
+        #[arg(long, default_value = "vanilla")]
+        kind: String,
+        #[arg(long)]
+        mc: String,
+        /// Say you accept the Minecraft EULA (https://aka.ms/MinecraftEULA). Koko never does this for you.
+        #[arg(long)]
+        accept_eula: bool,
+    },
+    /// Start the server in this terminal. Press Ctrl+C or type `stop` to end it.
+    Run {
+        name: String,
+        #[arg(long, default_value_t = 2048)]
+        memory: u32,
+    },
+    /// List set-up local servers.
+    List,
+}
+
+#[derive(Subcommand)]
 enum SkinCmd {
     /// Show the active Microsoft account's skin and capes.
     Show {
@@ -235,7 +258,7 @@ enum Cmd {
     /// Install what is missing and start an instance.
     Launch {
         name: String,
-        /// Join this server on start.
+        /// Join this server on start: an address, or a name or position from `koko server-list`.
         #[arg(long)]
         server: Option<String>,
     },
@@ -261,6 +284,11 @@ enum Cmd {
     Update {
         #[arg(long)]
         apply: bool,
+    },
+    /// Run a local server: setup downloads the official jar, run starts it.
+    LocalServer {
+        #[command(subcommand)]
+        cmd: LocalServerCmd,
     },
     /// Check a server.
     Ping { address: String },
@@ -866,6 +894,7 @@ async fn run(cli: Cli) -> R<()> {
                 );
             }
         }
+        Cmd::LocalServer { cmd } => local_server(&layout, &settings, cmd).await?,
         Cmd::Ping { address } => {
             let s = koko_core::servers::ping(&address, std::time::Duration::from_secs(8)).await?;
             println!(
@@ -1495,6 +1524,18 @@ async fn add_modrinth(
 
 async fn launch(layout: &Layout, settings: &Settings, name: &str, server: Option<String>) -> R<()> {
     let mut inst = find(layout, name)?;
+    // Quick-join: --server may be a name or position from this instance's server list.
+    let server = match server {
+        Some(w) if !w.contains(['.', ':']) || w.parse::<usize>().is_ok() => {
+            let l = koko_core::serverlist::list(&inst).unwrap_or_default();
+            let hit = match w.parse::<usize>() {
+                Ok(n) if n >= 1 => l.get(n - 1),
+                _ => l.iter().find(|e| e.name == w),
+            };
+            Some(hit.map_or(w, |e| e.ip.clone()))
+        }
+        other => other,
+    };
     if inst.is_bedrock() {
         let b = match koko_core::bedrock::detect(&layout.root) {
             Some(b) => b,
@@ -2035,6 +2076,100 @@ async fn skin_cmd(
                 let id = id.ok_or("give a cape id, or --none")?;
                 api.set_cape(&acct.access_token, &id).await?;
                 println!("cape changed");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Java major a server of this Minecraft version needs.
+fn server_java_major(mc: &str) -> u32 {
+    let mut p = mc.split('.').skip(1).map(|x| x.parse::<u32>().unwrap_or(0));
+    let (minor, patch) = (p.next().unwrap_or(0), p.next().unwrap_or(0));
+    if minor > 20 || (minor == 20 && patch >= 5) {
+        21
+    } else if minor >= 18 {
+        17
+    } else if minor == 17 {
+        16
+    } else {
+        8
+    }
+}
+
+async fn local_server(layout: &Layout, settings: &Settings, cmd: LocalServerCmd) -> R<()> {
+    use koko_core::localserver as ls;
+    let root = layout.root().join("servers");
+    let dir_of = |n: &str| -> R<PathBuf> {
+        if n.is_empty() || n.contains(['/', '\\']) || n.starts_with('.') {
+            return Err("server name must be a plain folder name".into());
+        }
+        Ok(root.join(n))
+    };
+    match cmd {
+        LocalServerCmd::Setup {
+            name,
+            kind,
+            mc,
+            accept_eula,
+        } => {
+            let kind = ls::Kind::parse(&kind).ok_or("kind is vanilla, paper or fabric")?;
+            let dir = dir_of(&name)?;
+            let d = downloader(settings)?;
+            let jar = ls::resolve(&d, &ls::Endpoints::default(), kind, &mc).await?;
+            ls::install(&d, &dir, &jar).await?;
+            std::fs::write(dir.join(".koko-server"), format!("{mc}\n"))?;
+            if accept_eula {
+                ls::accept_eula(&dir)?;
+            }
+            println!("server ready in {}", dir.display());
+            if !accept_eula {
+                println!("Before it can start, read https://aka.ms/MinecraftEULA and re-run setup with --accept-eula if you agree.");
+            }
+        }
+        LocalServerCmd::Run { name, memory } => {
+            let dir = dir_of(&name)?;
+            if !dir.join("server.jar").is_file() {
+                return Err(format!(
+                    "no server {name}: run `koko local-server setup {name} --mc VERSION`"
+                )
+                .into());
+            }
+            if !ls::eula_accepted(&dir) {
+                return Err("the Minecraft EULA is not accepted for this server. Read https://aka.ms/MinecraftEULA, then run setup again with --accept-eula".into());
+            }
+            let mc = std::fs::read_to_string(dir.join(".koko-server")).unwrap_or_default();
+            let need = server_java_major(mc.trim());
+            let installs = koko_core::java::detect(layout).await;
+            let java = match koko_core::java::pick(&installs, need) {
+                Some(j) => j.clone(),
+                None => {
+                    println!("no Java {need} found, downloading one (one time)");
+                    koko_core::java::install_managed(
+                        layout,
+                        &downloader(settings)?,
+                        koko_core::java::ADOPTIUM_API,
+                        need,
+                    )
+                    .await?
+                }
+            };
+            println!(
+                "starting with Java {} ({})",
+                java.major,
+                java.path.display()
+            );
+            let status = std::process::Command::new(&java.path)
+                .args(ls::run_args(memory))
+                .current_dir(&dir)
+                .status()?;
+            println!("server stopped ({status})");
+        }
+        LocalServerCmd::List => {
+            for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+                if e.path().join("server.jar").is_file() {
+                    println!("{}", e.file_name().to_string_lossy());
+                }
             }
         }
     }
