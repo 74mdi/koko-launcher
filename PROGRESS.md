@@ -258,3 +258,22 @@ Microsoft account signed in first).
 - Discord Rich Presence: worker-thread IPC, silent failures, settings
   toggle + application id field. BLOCKED on the user creating a free
   Discord app id (like the Azure client id); everything else done.
+
+## 2026-12-03 - headless Bedrock (user: no mcpelauncher GUI)
+
+User correction at 12:38pm: never open the mcpelauncher Qt window, use only
+the client. Done on main: the bundle/managed tree is trimmed to
+mcpelauncher-client(+32), -extract and msa-daemon (Qt libs, web engine,
+ui-qt, msa-ui-qt, AppRun dropped, 147 MB left, still large because of
+bundled system libs); play runs `mcpelauncher-client -dg <game dir>`
+directly with LD_LIBRARY_PATH; flatpak backend removed.
+Honest gaps: Google Play sign-in and Xbox Live live in the Qt UI, so Koko
+cannot do them. The owner imports his own Bedrock APK once
+(`koko bedrock-import`, or the UI field), extracted by mcpelauncher-extract.
+Tested for real: download+trim+detect, import through CLI and UI with a
+SYNTHETIC apk (extraction mechanics only), headless client spawned
+directly (log shows it reaching "Loading Minecraft library", then failing
+on the fake lib, as expected). NOT tested: a real game run (needs his APK
+and a GPU/display).
+Not yet re-released: package-test.sh now also asserts the Qt parts are
+absent; CI for this is untested until the next release.
