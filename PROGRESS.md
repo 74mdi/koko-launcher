@@ -207,3 +207,33 @@ Koko Launcher signs in with a Microsoft account only (device code flow). Offline
 - NOT done yet: per-instance Bedrock data dirs (mcpelauncher-client -dg), version pinning for Bedrock, auto-installing mcpelauncher.
 
 Bedrock follow-ups (same day): koko launch handles bedrock instances (spawns mcpelauncher, waits, honest error with the install hint when missing - TESTED against a fake mcpelauncher binary and the not-found path); koko list shows "bedrock / Bedrock" instead of empty/Vanilla (TESTED); koko components prints edition + backend for bedrock instances (TESTED); the window selects the instance that was just created (compile-tested).
+
+## 2026-12-03 - bundled mcpelauncher (v0.1.6)
+
+User steering: mcpelauncher must come with Koko, no flatpak, no install
+steps at all. Plan approved by parent: ship the project's own official
+build inside Koko's Linux packages instead of building from source in CI
+(same license posture, strictly more reliable).
+
+- koko-core/bedrock.rs: Backend::Bundled (extracted official build next
+  to Koko's binaries) and Backend::Managed (Koko's own download in the
+  data dir) ahead of native PATH and flatpak. install() downloads the
+  pinned official AppImage (v1.1.1-802, size + sha1 verified) and
+  unpacks it with --appimage-extract, so no FUSE is ever needed. 7 unit
+  tests pass.
+- UI: play on a Bedrock instance with nothing set up downloads the
+  official build with a progress bar and starts it; the view says what
+  is happening and names mcpelauncher's license + source.
+- CLI: `koko launch` on a bedrock instance does the same download on
+  first run; components/doctor report the real backend.
+- Packaging: scripts/bundle-mcpelauncher.sh (pinned download + sha1 +
+  size + unpack); stage.sh ships the tree at lib/koko-launcher/
+  mcpelauncher for deb/rpm/AppImage; tarball carries mcpelauncher/
+  beside the binaries; THIRD-PARTY-NOTICES.md (GPLv3, exact build,
+  source offer) ships in every package; package-test.sh asserts it.
+- Verified for real in the sandbox: bundle script checksum pass; staged
+  /usr layout detected as "mcpelauncher v1.1.1.802 (comes with Koko)";
+  full UI flow: create bedrock instance -> play -> progress bar ->
+  unpack -> the REAL mcpelauncher window opens (screenshots). Not
+  tested: Google Play sign-in / game download (needs the user's
+  account), arm64 build (asset pinned, not downloaded).

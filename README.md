@@ -18,7 +18,7 @@ Minecraft versions known to launch are in [docs/compatibility.md](docs/compatibi
 
 ## Bedrock Edition (Linux)
 
-Bedrock instances run through the external [mcpelauncher](https://github.com/minecraft-linux/mcpelauncher-manifest) project (GPLv3, not bundled with Koko). Create one with `koko create my-bedrock --bedrock` or the "bedrock" toggle in the new-instance form, then press play: Koko opens the mcpelauncher window, where Google Play sign-in, the game download and Xbox Live happen. You must own Minecraft: Bedrock on Google Play; Koko never downloads the game and never will. `koko doctor` checks for a mcpelauncher install and the CPU features it needs.
+Bedrock instances run through the [mcpelauncher](https://github.com/minecraft-linux/mcpelauncher-manifest) project. Koko's Linux packages ship the project's official build inside (a separate GPLv3 program, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)), so there is nothing to install and no flatpak needed: create an instance with `koko create my-bedrock --bedrock` or the "bedrock" toggle in the new-instance form and press play. If Koko was installed without its packages (a bare `cargo build`), the first play downloads the same official build into Koko's data folder instead. Either way Koko opens the mcpelauncher window, where Google Play sign-in, the game download and Xbox Live happen. You must own Minecraft: Bedrock on Google Play; Koko never downloads the game and never will. `koko doctor` checks the mcpelauncher setup and the CPU features it needs.
 
 ## Use it
 
