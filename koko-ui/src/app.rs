@@ -63,6 +63,7 @@ pub fn run() -> iced::Result {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Setup,
     Instances,
     Account,
     Settings,
@@ -135,6 +136,8 @@ const LOADERS: [LoaderChoice; 8] = [
 enum Msg {
     GoFullscreen,
     Go(Page),
+    SetupImport(usize),
+    SetupFinish,
     Pick(usize),
     Tab(Tab),
     ToggleTheme,
@@ -284,6 +287,7 @@ struct App {
     account: Option<String>,
     login: Option<DeviceCode>,
     offline_name: String,
+    found_launchers: Vec<koko_core::setup::Found>,
     apk_path: String,
     discord_id: String,
     presence: Option<std::sync::mpsc::Sender<crate::presence::Cmd>>,
@@ -351,6 +355,8 @@ impl App {
             .and_then(|a| a.active_account().map(account_label));
         let instances = load_instances(&layout);
         let selected = if instances.is_empty() { None } else { Some(0) };
+        let no_instances = instances.is_empty();
+        let first_run_done = settings.setup_done;
         let (l, s) = (layout.clone(), settings.clone());
         let mut tasks = vec![Task::perform(
             async move { service::release_versions(&l, &s).await },
@@ -383,7 +389,11 @@ impl App {
             settings,
             theme,
             minimized_for_game: false,
-            page: Page::Instances,
+            page: if !first_run_done && no_instances {
+                Page::Setup
+            } else {
+                Page::Instances
+            },
             tab: Tab::Play,
             instances,
             selected,
@@ -402,6 +412,7 @@ impl App {
             account,
             login: None,
             offline_name: String::new(),
+            found_launchers: koko_core::setup::detect(),
             apk_path: String::new(),
             discord_id,
             presence: None,
@@ -568,6 +579,36 @@ impl App {
                 });
             }
             Msg::Go(p) => self.page = p,
+            Msg::SetupImport(i) => {
+                if let Some(f) = self.found_launchers.get(i).cloned() {
+                    let mut n = 0;
+                    let mut bad = 0;
+                    for d in &f.instances {
+                        let groups = d.parent().map(|p| p.join("instgroups.json"));
+                        match koko_core::prism::import(
+                            d,
+                            &self.layout.instances(),
+                            groups.as_deref(),
+                        ) {
+                            Ok(_) => n += 1,
+                            Err(_) => bad += 1,
+                        }
+                    }
+                    self.instances = load_instances(&self.layout);
+                    if self.selected.is_none() && !self.instances.is_empty() {
+                        self.selected = Some(0);
+                    }
+                    self.note = Some(format!(
+                        "imported {n} instances from {}, {bad} failed",
+                        f.launcher
+                    ));
+                }
+            }
+            Msg::SetupFinish => {
+                self.settings.setup_done = true;
+                self.save_settings();
+                self.page = Page::Instances;
+            }
             Msg::PaletteToggle => {
                 self.palette_open = !self.palette_open;
                 self.palette_query.clear();
@@ -1899,6 +1940,7 @@ impl App {
     fn view(&self) -> Element<'_, Msg> {
         let p = palette(self.theme);
         let body: Element<Msg> = match self.page {
+            Page::Setup => self.setup_view(p),
             Page::Instances => self.instances_view(p),
             Page::Account => self.account_view(p),
             Page::Settings => self.settings_view(p),
@@ -2892,6 +2934,54 @@ impl App {
         .spacing(design::SPACE_2)
         .max_width(480)
         .into()
+    }
+
+    fn setup_view(&self, p: &'static Palette) -> Element<'_, Msg> {
+        let mut c = column![
+            heading(p, "welcome to koko"),
+            label(p, "Three quick steps. Every one is optional."),
+            label(p, "1. account"),
+            text(match &self.account {
+                Some(a) => format!("active: {a}"),
+                None => "No account yet. An offline profile needs no sign-in. Online servers and Realms need Microsoft.".to_string(),
+            })
+            .size(design::TEXT_BASE)
+            .color(p.ink),
+            row![
+                field(p, "offline profile name", &self.offline_name, Msg::OfflineName).width(Fill),
+                btn(p, "add offline", Kind::Quiet, Some(Msg::AddOffline)),
+                btn(p, "sign in with Microsoft", Kind::Quiet, Some(Msg::Go(Page::Account))),
+            ]
+            .spacing(design::SPACE_2),
+            label(p, "2. java"),
+            text("Koko uses Java it finds on this computer, or downloads the right one when a game needs it.")
+                .size(design::TEXT_BASE)
+                .color(p.ink),
+            label(p, "3. import from another launcher"),
+        ]
+        .spacing(design::SPACE_2)
+        .max_width(560);
+        if self.found_launchers.is_empty() {
+            c = c.push(
+                text("No Prism or MultiMC instances found.")
+                    .size(design::TEXT_BASE)
+                    .color(p.ink),
+            );
+        }
+        for (i, f) in self.found_launchers.iter().enumerate() {
+            c = c.push(
+                row![
+                    text(format!("{}: {} instances", f.launcher, f.instances.len()))
+                        .size(design::TEXT_BASE)
+                        .color(p.ink)
+                        .width(Fill),
+                    btn(p, "import all", Kind::Quiet, Some(Msg::SetupImport(i))),
+                ]
+                .align_y(iced::Center),
+            );
+        }
+        c = c.push(btn(p, "finish", Kind::Primary, Some(Msg::SetupFinish)));
+        c.into()
     }
 
     fn account_view(&self, p: &'static Palette) -> Element<'_, Msg> {

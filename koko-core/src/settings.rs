@@ -26,6 +26,8 @@ pub struct Settings {
     pub on_game_launch: String,
     /// Keep the official mcpelauncher build current for Bedrock instances.
     pub auto_update_mcpelauncher: bool,
+    /// The first-run setup was finished or skipped.
+    pub setup_done: bool,
     /// Which mcpelauncher builds to follow: `stable` (full releases) or `beta` (pre-releases too).
     pub mcpe_channel: String,
     /// Exact mcpelauncher version to stay on, for example `1.1.1.802`. Empty follows the channel.
@@ -66,6 +68,7 @@ impl Default for Settings {
             auto_update_koko: true,
             on_game_launch: "keep".into(),
             auto_update_mcpelauncher: true,
+            setup_done: false,
             mcpe_channel: "stable".into(),
             mcpe_pin: String::new(),
             fetch_version_manifest: true,

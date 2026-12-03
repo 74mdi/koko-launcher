@@ -627,6 +627,20 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// First-run setup: show what is set up and what other launchers can be imported. Flags do the steps.
+    Setup {
+        /// Add an offline profile with this name.
+        #[arg(long)]
+        offline_name: Option<String>,
+        /// Import every instance found in Prism or MultiMC.
+        #[arg(long)]
+        import_all: bool,
+        /// Mark setup as finished.
+        #[arg(long)]
+        done: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Export an instance as a .mrpack.
     Export { name: String, out: PathBuf },
     /// Zip logs, crash reports and the config into a shareable bundle, with secrets and your home path removed.
@@ -1827,6 +1841,74 @@ async fn run(cli: Cli) -> R<()> {
                     println!("{}", serde_json::to_string(&b)?);
                 } else {
                     println!("rolled back to {}", b.from_version);
+                }
+            }
+        }
+        Cmd::Setup {
+            offline_name,
+            import_all,
+            done,
+            json,
+        } => {
+            let mut steps: Vec<String> = Vec::new();
+            if let Some(n) = offline_name {
+                account_cmd(
+                    &layout,
+                    AccountCmd::AddOffline {
+                        name: n.clone(),
+                        json: false,
+                    },
+                )?;
+                steps.push(format!("added offline profile {n}"));
+            }
+            let found = koko_core::setup::detect();
+            if import_all {
+                for f in &found {
+                    for d in &f.instances {
+                        let groups = d.parent().map(|p| p.join("instgroups.json"));
+                        match koko_core::prism::import(d, &layout.instances(), groups.as_deref()) {
+                            Ok(i) => steps.push(format!("imported {}", i.id)),
+                            Err(e) => steps.push(format!("could not import {}: {e}", d.display())),
+                        }
+                    }
+                }
+            }
+            let mut s = Settings::load(&layout.settings_file()).unwrap_or_default();
+            if done {
+                s.setup_done = true;
+                s.save(&layout.settings_file())?;
+            }
+            let accounts = koko_core::accounts::Accounts::load(&layout.accounts_file())
+                .map(|a| a.accounts.len())
+                .unwrap_or(0);
+            let instances = koko_core::instance::Instance::list(&layout.instances()).len();
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"setup_done": s.setup_done, "accounts": accounts,
+                    "instances": instances, "other_launchers": found, "did": steps,
+                    "java": "found on this computer, or downloaded when a game needs it"})
+                );
+            } else {
+                for st in &steps {
+                    println!("{st}");
+                }
+                println!(
+                    "setup done: {}, accounts: {accounts}, instances: {instances}",
+                    s.setup_done
+                );
+                for f in &found {
+                    println!(
+                        "{}: {} instances in {}",
+                        f.launcher,
+                        f.instances.len(),
+                        f.dir.display()
+                    );
+                }
+                if found.is_empty() {
+                    println!("no Prism or MultiMC instances found");
+                } else if !import_all {
+                    println!("import them with: koko setup --import-all");
                 }
             }
         }

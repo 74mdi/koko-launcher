@@ -463,3 +463,6 @@ His override: offline profiles must not depend on Microsoft (the earlier gate is
 ## Java 6 (part): modpack update diff and rollback (Modrinth)
 - `koko pack-update`, `koko pack-rollback`; docs/modpacks.md. Tested: unit test, real run against a local two-version pack. Not done: CurseForge diff, FTB, Technic, ATLauncher imports, GUI.
 - FTB import and update via modpacks.ch (`ftb:ID[:VER]`). Tested: unit tests, real import, update and rollback of SkyFactory Challenges. Not done: Technic, ATLauncher, CurseForge diff, GUI.
+
+## Launcher-wide 1: first-run wizard
+- GUI welcome page and `koko setup`; docs/first-run.md. Tested as listed there. ATLauncher import not done: its API answered with a Cloudflare challenge from this sandbox, so it could not be checked.
