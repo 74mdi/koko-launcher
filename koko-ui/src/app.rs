@@ -137,6 +137,9 @@ enum Msg {
     GoFullscreen,
     Go(Page),
     SetupImport(usize),
+    JvmPreset(&'static str),
+    Optimize,
+    OptimizeDone(String),
     TaskPause,
     TaskCancel,
     TaskRetry,
@@ -895,6 +898,65 @@ impl App {
                 self.instances = load_instances(&self.layout);
                 self.refresh_inst_icons();
                 return restore;
+            }
+            Msg::JvmPreset(name) => {
+                self.jvm_args = launcher::preset_args(name).join(" ");
+                self.note = Some(format!("{name} flags filled in. Press save to keep them."));
+            }
+            Msg::Optimize => {
+                let Some(inst) = self.current().cloned() else {
+                    return Task::none();
+                };
+                let kind = inst.config.loader.kind;
+                if inst.is_bedrock() || kind == LoaderKind::Vanilla {
+                    self.note = Some(
+                        "optimized profiles need a Fabric, Quilt, Forge or NeoForge instance"
+                            .into(),
+                    );
+                    return Task::none();
+                }
+                self.note = Some("installing the optimized mod list ...".into());
+                let (layout, settings) = (self.layout.clone(), self.settings.clone());
+                return Task::perform(
+                    async move {
+                        let dl = service::downloader(&settings)?;
+                        let slugs = koko_core::optimize::list(&layout, kind);
+                        let m = koko_core::modrinth::Modrinth::new(dl.clone());
+                        let existing: BTreeSet<String> = std::fs::read_dir(inst.mods_dir())
+                            .map(|d| {
+                                d.flatten()
+                                    .filter_map(|e| e.file_name().into_string().ok())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let out = koko_core::optimize::plan(
+                            &m,
+                            &slugs,
+                            &kind.modrinth_slug(),
+                            &inst.config.mc_version,
+                            &existing,
+                        )
+                        .await;
+                        let jobs: Vec<_> = out
+                            .iter()
+                            .flat_map(|o| o.files.iter())
+                            .map(|p| p.job(&inst.mods_dir()))
+                            .collect();
+                        let n = jobs.len();
+                        dl.run(jobs, None).await.map_err(|e| e.to_string())?;
+                        let skipped = out.iter().filter(|o| o.skipped.is_some()).count();
+                        Ok::<String, String>(format!(
+                            "optimized: {n} files installed, {skipped} mods skipped (not available for this version)"
+                        ))
+                    },
+                    |r| Msg::OptimizeDone(r.unwrap_or_else(|e| format!("optimize failed: {e}"))),
+                );
+            }
+            Msg::OptimizeDone(s) => {
+                self.note = Some(s);
+                if let Some(i) = self.current() {
+                    self.mods = koko_core::mods::list(&i.mods_dir());
+                }
             }
             Msg::TaskPause => {
                 if let Some(t) = &self.task {
@@ -2954,6 +3016,19 @@ impl App {
             .align_y(iced::Center),
             label(p, "extra java arguments"),
             field(p, "-XX:+UseG1GC", &self.jvm_args, Msg::JvmArgs),
+            row(launcher::PRESETS
+                .iter()
+                .map(|pr| { btn(p, pr.name, Kind::Quiet, Some(Msg::JvmPreset(pr.name))).into() }))
+            .spacing(design::SPACE_2),
+            text("presets fill the field; press save to keep them")
+                .size(design::TEXT_SM)
+                .color(p.ink3),
+            btn(
+                p,
+                "install optimized mods (Fabric, Quilt, Forge, NeoForge)",
+                Kind::Quiet,
+                Some(Msg::Optimize),
+            ),
             label(p, "instance icon (path to an image file)"),
             row![
                 field(

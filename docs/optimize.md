@@ -8,3 +8,6 @@ come along (Fabric API for Fabric). Mods with no build for that version are skip
 
 Tested for real: Fabric 1.20.4 (all 8 mods plus Fabric API downloaded and listed), re-run says "have", old Forge 1.7.10 installed
 two mods the list resolved to. Not tested: starting the game with these mods; Quilt, Forge 1.20+, NeoForge. No GUI button yet.
+
+## In the GUI
+Instance options tab: JVM preset buttons fill the Java arguments field (press save to keep), and "install optimized mods" runs the same plan as `koko optimize` for Fabric, Quilt, Forge and NeoForge instances. Tested in a real GUI run on the Fabric 1.20.4 test instance (preset filled; optimize installed 1 missing file, 0 skipped). Not tested: Forge or NeoForge from the GUI, the progress bar for this action (it shows a note only).
