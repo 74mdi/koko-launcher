@@ -79,6 +79,26 @@ struct LoaderVer {
     stable: bool,
 }
 
+/// Semver-ish ordering key for loader versions: numeric parts first, then a
+/// prerelease tag sorts before the same version without one (0.20.0-beta.9 <
+/// 0.20.0 < 0.20.1).
+fn loader_version_key(v: &str) -> (Vec<u64>, u8, String) {
+    let (core, pre) = match v.split_once('-') {
+        Some((c, p)) => (c, p),
+        None => (v, ""),
+    };
+    let nums = core
+        .split('.')
+        .map(|p| {
+            p.chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect::<String>()
+        })
+        .map(|p| p.parse().unwrap_or(0))
+        .collect::<Vec<u64>>();
+    (nums, u8::from(pre.is_empty()), pre.to_string())
+}
+
 impl Installer {
     pub fn new(layout: Layout, dl: Downloader) -> Installer {
         let dl = dl
@@ -162,10 +182,24 @@ impl Installer {
             .map_err(dl)?;
         let items: Vec<LoaderListItem> =
             serde_json::from_str(&text).map_err(|e| CoreError::Config(e.to_string()))?;
-        Ok(items
+        // Fabric orders its list itself and flags stable builds; only Quilt
+        // (no flags at all) needs us to sort.
+        let has_flags = items.iter().any(|i| i.loader.stable);
+        let mut out: Vec<(String, bool)> = items
             .into_iter()
-            .map(|i| (i.loader.version, i.loader.stable))
-            .collect())
+            .map(|i| {
+                // Quilt's meta has no stable flag at all (serde default false),
+                // which made every build "unstable" and let a beta win the
+                // default slot. A build with no prerelease tag is stable.
+                let stable = i.loader.stable || !i.loader.version.contains('-');
+                (i.loader.version, stable)
+            })
+            .collect();
+        // Quilt's list is not sorted either; present newest first.
+        if !has_flags {
+            out.sort_by_key(|e| std::cmp::Reverse(loader_version_key(&e.0)));
+        }
+        Ok(out)
     }
 
     async fn resolve_liteloader(
@@ -392,4 +426,25 @@ fn dl(e: koko_download::DownloadError) -> CoreError {
 }
 fn meta(e: koko_meta::MetaError) -> CoreError {
     CoreError::Invalid(e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loader_version_key;
+
+    #[test]
+    fn loader_versions_sort_newest_first_with_prerelease_last() {
+        let mut v = vec![
+            "0.20.0-beta.9".to_string(),
+            "0.19.2".to_string(),
+            "0.24.0".to_string(),
+            "0.23.1".to_string(),
+            "0.20.0".to_string(),
+        ];
+        v.sort_by_key(|e| std::cmp::Reverse(loader_version_key(e)));
+        assert_eq!(
+            v,
+            vec!["0.24.0", "0.23.1", "0.20.0", "0.20.0-beta.9", "0.19.2"]
+        );
+    }
 }
