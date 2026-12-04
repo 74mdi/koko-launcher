@@ -138,6 +138,7 @@ BASE="${KOKO_BASE_URL:-https://github.com/$REPO/releases}"
 if [ -z "$VERSION" ]; then
   status "koko  ${DIM}finding the latest release...${RST}"
   have curl || die "curl is required" "Install curl and run this again."
+  have awk || die "awk is required" "Install awk (package: gawk) and run this again."
   if [ -n "${KOKO_BASE_URL:-}" ]; then
     VERSION=$(curl -fsSL "$BASE/LATEST" 2>/dev/null | tr -d ' \r\n') || VERSION=""
   else
