@@ -324,17 +324,25 @@ impl Installer {
             jobs.push(j);
         }
 
-        let client = version
-            .downloads
-            .client
-            .clone()
-            .ok_or_else(|| CoreError::Invalid("version has no client jar".into()))?;
-        let client_path = self.layout.version_jar(vanilla_id);
-        jobs.push(
-            Job::new(&client.url, &client_path)
-                .sha1(&client.sha1)
-                .size(client.size),
-        );
+        // A jar-mod profile (pre-1.6 forge) ships its own merged jar in its
+        // version folder; it wins over the vanilla jar and needs no download.
+        let own_jar = self.layout.version_jar(&version.id);
+        let client_path = if version.id != vanilla_id && own_jar.exists() {
+            own_jar
+        } else {
+            let client = version
+                .downloads
+                .client
+                .clone()
+                .ok_or_else(|| CoreError::Invalid("version has no client jar".into()))?;
+            let client_path = self.layout.version_jar(vanilla_id);
+            jobs.push(
+                Job::new(&client.url, &client_path)
+                    .sha1(&client.sha1)
+                    .size(client.size),
+            );
+            client_path
+        };
         classpath.push(client_path);
 
         let mut logging_config = None;

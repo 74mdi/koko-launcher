@@ -101,6 +101,125 @@ pub fn installer_url(kind: LoaderKind, mc: &str, version: &str) -> String {
     }
 }
 
+/// Pre-1.6 forge: download the universal (1.5.x) or client (1.1-1.4) zip and
+/// merge it into the minecraft jar. Returns the new profile id, or None when
+/// neither zip exists at the plain coordinate.
+async fn install_jar_mod(
+    layout: &Layout,
+    dl: &Downloader,
+    mc: &str,
+    version: &str,
+) -> Result<Option<String>, CoreError> {
+    let mut zip_path: Option<PathBuf> = None;
+    for suffix in ["universal", "client"] {
+        let url = format!("{FORGE_MAVEN}/{mc}-{version}/forge-{mc}-{version}-{suffix}.zip");
+        let dest = layout
+            .cache()
+            .join("installers")
+            .join(url.rsplit('/').next().unwrap_or("forge.zip"));
+        if dl.run(vec![Job::new(&url, &dest)], None).await.is_ok() {
+            zip_path = Some(dest);
+            break;
+        }
+    }
+    let Some(zip_path) = zip_path else {
+        return Ok(None);
+    };
+    let id = format!("{mc}-forge-{version}");
+    // The vanilla jar the zip patches.
+    let vanilla_jar = layout.version_jar(mc);
+    if !vanilla_jar.exists() {
+        let text = std::fs::read_to_string(layout.version_json(mc))?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| CoreError::Config(e.to_string()))?;
+        let url = v["downloads"]["client"]["url"]
+            .as_str()
+            .ok_or_else(|| CoreError::Invalid("vanilla version has no client download".into()))?;
+        let mut job = Job::new(url, &vanilla_jar);
+        if let Some(h) = v["downloads"]["client"]["sha1"].as_str() {
+            job = job.sha1(h);
+        }
+        dl.run(vec![job], None).await.map_err(dl_err)?;
+    }
+    let merged = layout.version_jar(&id);
+    merge_jar_mod(&vanilla_jar, &zip_path, &merged)?;
+    // The profile json is the vanilla json under the forge id; the merged jar
+    // next to it is what install() picks up.
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(layout.version_json(mc))?)
+            .map_err(|e| CoreError::Config(e.to_string()))?;
+    v["id"] = serde_json::Value::String(id.clone());
+    let path = layout.version_json(&id);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&v).map_err(|e| CoreError::Config(e.to_string()))?,
+    )?;
+    Ok(Some(id))
+}
+
+/// Overlay `patch` onto `vanilla`, stripping jar signatures: the patched
+/// classes no longer match Mojang's signature, and a sealed package would
+/// refuse to load. Written to a temp file first.
+fn merge_jar_mod(vanilla: &Path, patch: &Path, out: &Path) -> Result<(), CoreError> {
+    use std::io::Read;
+    let mut src = zip::ZipArchive::new(std::fs::File::open(vanilla)?)
+        .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    let mut patch = zip::ZipArchive::new(std::fs::File::open(patch)?)
+        .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = out.with_extension("part");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&tmp)?);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let is_signature = |name: &str| {
+        let u = name.to_uppercase();
+        u.starts_with("META-INF/")
+            && (u.ends_with(".SF") || u.ends_with(".RSA") || u.ends_with(".DSA"))
+    };
+    let mut patched = std::collections::HashSet::new();
+    for i in 0..patch.len() {
+        let mut e = patch
+            .by_index(i)
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        let name = e
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        patched.insert(name.clone());
+        if is_signature(&name) {
+            continue;
+        }
+        w.start_file(&name, opts)
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        std::io::copy(&mut e, &mut w)?;
+    }
+    for i in 0..src.len() {
+        let mut e = src
+            .by_index(i)
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        let name = e
+            .name()
+            .map(|n| n.into_owned())
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        if patched.contains(&name) || is_signature(&name) {
+            continue;
+        }
+        let mut buf = Vec::new();
+        e.read_to_end(&mut buf)?;
+        w.start_file(&name, opts)
+            .map_err(|e| CoreError::Invalid(e.to_string()))?;
+        std::io::Write::write_all(&mut w, &buf)?;
+    }
+    w.finish().map_err(|e| CoreError::Invalid(e.to_string()))?;
+    std::fs::rename(&tmp, out)?;
+    Ok(())
+}
+
 const FORGE_MAVEN_METADATA: &str =
     "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
 
@@ -205,6 +324,13 @@ pub async fn ensure_installed(
             if dl.run(vec![Job::new(&url, &jar)], None).await.is_ok() {
                 last_err = None;
             }
+        }
+    }
+    if last_err.is_some() {
+        // Pre-1.6 Forge has no installer at all: it is a jar mod, a zip
+        // merged into the minecraft jar.
+        if let Some(id) = install_jar_mod(layout, dl, mc, version).await? {
+            return Ok(id);
         }
     }
     if let Some(e) = last_err {
@@ -472,5 +598,70 @@ mod maven_version_tests {
         // The plain coordinate exists: no suffixed lookup wanted.
         assert_eq!(super::maven_version_in(meta, "1.21.1", "52.1.20"), None);
         assert_eq!(super::maven_version_in(meta, "1.7.2", "10.12.2.9999"), None);
+    }
+}
+
+#[cfg(test)]
+mod jar_mod_tests {
+    use std::io::Write;
+
+    fn make_zip(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+        let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in entries {
+            w.start_file(*name, o).unwrap();
+            w.write_all(bytes).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn jar_mod_overlays_classes_and_strips_signatures() {
+        let dir = std::env::temp_dir().join(format!("koko-jarmod-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vanilla = dir.join("vanilla.jar");
+        let patch = dir.join("forge.zip");
+        let out = dir.join("out.jar");
+        make_zip(
+            &vanilla,
+            &[
+                ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0"),
+                ("META-INF/MOJANGCS.SF", b"signature"),
+                ("META-INF/MOJANGCS.RSA", b"rsa"),
+                ("net/minecraft/Minecraft.class", b"old"),
+                ("a.class", b"a"),
+            ],
+        );
+        make_zip(
+            &patch,
+            &[
+                ("net/minecraft/Minecraft.class", b"patched"),
+                ("cpw/mods/fml/FML.class", b"fml"),
+            ],
+        );
+        super::merge_jar_mod(&vanilla, &patch, &out).unwrap();
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let names: Vec<String> = (0..z.len())
+            .map(|i| {
+                z.by_index(i)
+                    .unwrap()
+                    .name()
+                    .map(|n| n.into_owned())
+                    .unwrap()
+            })
+            .collect();
+        assert!(!names
+            .iter()
+            .any(|n| n.ends_with(".SF") || n.ends_with(".RSA")));
+        assert!(names.contains(&"META-INF/MANIFEST.MF".to_string()));
+        assert!(names.contains(&"cpw/mods/fml/FML.class".to_string()));
+        use std::io::Read;
+        let mut s = String::new();
+        z.by_name("net/minecraft/Minecraft.class")
+            .unwrap()
+            .read_to_string(&mut s)
+            .unwrap();
+        assert_eq!(s, "patched");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
