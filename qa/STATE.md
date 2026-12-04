@@ -1,4 +1,7 @@
 # QA run state (resume point)
+- SANDBOX RESTARTS KILL THE LANES. First action every wake: `pgrep -fc "sh qa/batch.sh"` must be 2; if not, `rm -f /tmp/.X77-lock /tmp/.X78-lock` and relaunch both:
+  setsid nohup sh qa/batch.sh qa/results/phase1.list > qa/results/batch.log 2>&1 &
+  setsid nohup env QA_DISPLAY=78 sh qa/batch.sh qa/results/phase2-fabric.list > qa/results/batch-fabric.log 2>&1 &
 - Branch: overnight/2026-12-04 (never push to main)
 - Now: Phase 1 vanilla sweep RUNNING (setsid sh qa/batch.sh qa/results/phase1.list)
 - Results: qa/results/launch.jsonl (append), logs qa/results/<id>.log, shots qa/results/<id>.png
