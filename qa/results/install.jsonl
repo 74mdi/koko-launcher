@@ -1,0 +1,5 @@
+{"id":"install-tarball-ubuntu2204-x86_64","result":"pass","how":"real run, curl|sh from raw branch URL and local run","system":"Ubuntu 22.04.5 x86_64 (sandbox)","detail":"v0.3.2 tarball downloaded, sha256 verified, installed to prefix, koko --version = koko 0.3.2"}
+{"id":"install-offline-suite","result":"pass","how":"scripts/test-install.sh under dash and bash","detail":"29 checks: detection matrix with fake os-release and fake package managers (dry-run only), arch/OS refusals, full install, tampered file, missing hash, missing release against a local mirror"}
+{"id":"install-deb-real","result":"not-run","detail":"needs root; planned on instabox"}
+{"id":"install-rpm-real","result":"not-run","detail":"no Fedora/openSUSE machine yet; selection logic only tested with fake dnf/zypper in dry-run"}
+{"id":"install-flatpak-appimage-dmg","result":"not-run","detail":"flatpak, AppImage and macOS dmg methods have no real run"}
