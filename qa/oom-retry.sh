@@ -25,6 +25,8 @@ for i,r in rows.items():
 PY
 while read -r ID MC LOADER LVER; do
   [ -n "$ID" ] || continue
+  [ -f "qa/results/.oom1024-$ID" ] && continue
+  touch "qa/results/.oom1024-$ID"
   echo "oom-retry $ID at 1024MB"
   # Never pin a prerelease loader version recorded by the buggy picker:
   # let smoke resolve the newest stable through the fixed logic.
