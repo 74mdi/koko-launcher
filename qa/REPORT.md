@@ -1,6 +1,6 @@
 # Koko Launcher QA report - overnight run 2026-12-04
 
-Updated 2026-12-04 09:36 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
+Updated 2026-12-04 10:07 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
 
 ## Matrix (latest result per id, 348 version x loader tests)
 
@@ -38,10 +38,11 @@ Status: 1.16.5: 79 pass, 0 skip, 22 open/retry; 1.20.1: 16 pass, 0 skip, 0 open/
 - FTB Revelation (1.12.2): pass.
 - FTB Presents StoneBlock 2 (1.12.2): pass.
 - Fabulously Optimized (mrpack, MC 26.2 on Java 25): pass (menu at 40s) - Mojang's new versioning scheme works end to end.
-- Better MC Fabric BMC2 (mrpack, 1.20.1): import pass - exposed and proved koko bug #13. Launch: no-marker-alive at the 600s cap (still loading, no crash/fatal); a final 1500s attempt is running.
-- Prominence II Hasturian Era (1.20.1): import pass; launch no-marker-alive at 423s (still loading); 1500s retry queued in the same lane.
-- FTB Skies (1.19.2): import pass; launch reaches mod construction, then a pack mod crashes inside ASM analysis ("Insufficient maximum stack size", ASM 9.7 on the mod-loading worker). The launcher side completes; this is an upstream mod/Java compatibility crash, recorded as a known issue. One retry under the 1500s lane to confirm determinism.
-- FTB OceanBlock (1.16.5): import pass; launch reached sound/asset loading, then the Linux OOM killer killed java at ~1.4GB RSS (dmesg-confirmed) while a second big pack was loading in parallel. Environmental (2GB QA box), not a koko bug. Solo retry queued; if it OOMs alone it becomes known issue "pack RAM exceeds QA box".
+- Better MC Fabric BMC2 (mrpack, 1.20.1): exposed bug #13 AND a deeper harness lesson. The first two launches reported no-marker-alive but were actually hangs on the pack's own modal "Your modpack is missing the following mods" dialog (screenshot qa/results/p4-bmc2-dialog.png): the instance was a partial import (35 of 204 index files on disk) left over from the bug-#13-era failed imports. The current import code is verified correct - a fresh import lands 0/204 missing. Stale instance deleted, re-imported clean, relaunch queued.
+- Prominence II Hasturian Era (1.20.1): same story, worse - the partial import had 1 mod jar and hung on Fabric's "Incompatible mods found" dialog. Original import had failed silently for the harness (instance dir exists != import succeeded). Re-imported v4.1.10 clean (0/545 missing), relaunch queued.
+- Harness fix: qa/p4launch.sh now refuses to launch partial imports (verifies every pack-record file exists, or rejects instances with no pack record and <5 mod jars).
+- FTB Skies (1.19.2): import complete (324 mods); launch reaches mod construction, then a pack mod crashes inside ASM analysis ("Insufficient maximum stack size", ASM 9.7 on the mod-loading worker), reproduced deterministically on the confirm run. The launcher side completes; this is an upstream mod/Java compatibility crash - known issue.
+- FTB OceanBlock (1.16.5): import pass (693 mods); solo launch retry reached mod construction, then the Linux OOM killer killed java at 1.78GB anon RSS (dmesg-confirmed, no other game running). Known issue, environmental: this pack's loading footprint exceeds the 2GB QA box. Not a koko bug.
 - Both CurseForge zips: import fails because the pack authors disabled third-party downloads (upstream policy, not a koko bug).
 - ftb:35: forgecdn flakiness on one jar; handled by retry.
 
@@ -59,7 +60,8 @@ Status: 1.16.5: 79 pass, 0 skip, 22 open/retry; 1.20.1: 16 pass, 0 skip, 0 open/
 - p5-full-disk: pass - clean ENOSPC error, no panic, no half-written state.
 - GUI: 8 pages screenshotted under Xvfb (home, instances, create, accounts, settings, mod browser, modpack browser, console) - all render. Caveat: typed GUI search is unverifiable headless (no window manager; iced ignores xdotool-injected keys); recorded as a testing-limitation note, not a pass.
 - Earlier phase 5 (previous session): accounts add/use/rename/remove, backup+restore, bogus koko:// rejection, koko://modrinth live install - all pass. Bedrock skipped (no APK, per spec).
-- Still queued: no-network launch, spaces-path launch.
+- p5-no-network-launch: first attempt failed inside the game's own log4j (NetUtils.getLocalHostname NPE) because a fresh network namespace has lo DOWN - JVM limitation, not koko. Harness fixed (ip link set lo up inside the netns), retry queued.
+- p5-spaces-path-launch: first attempt failed with a JVM bootstrap error ("Error loading java.security file") while the box was inside OceanBlock's OOM storm; the same JRE binary works standalone with non-ASCII paths (verified directly). Retry queued on a quiet box.
 
 ## Bugs fixed in this run
 

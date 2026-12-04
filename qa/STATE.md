@@ -51,3 +51,11 @@
 - Phase 5 leftovers scripted: qa/p5net.sh (no-network via unshare -rm unshare -n, smoke 1.7.10), qa/p5spaces.sh (install+launch under "/tmp/qa sp ace/hämðï data", sp1 1.21.1, max_mem capped 1024 for the box). Both queued in p5queue.sh.
 - Lane D (:77) now on prominence-ii (1500s cap), then ftb-skies confirm.
 - Follow-up queued for later runs: p5queue2.sh relaunches BMC2 (QA_SECS=900, :78) after p5queue "all done".
+
+## 10:07 UTC checkpoint
+- PARTIAL-IMPORT PATTERN FOUND (2 packs): BMC2 (35/204 files) and prominence (1 jar) were stale partial imports; both hung on pack dialogs (missing-mods / incompatible-mods), previously misread as "no-marker-alive, still loading". Harness gap: instance dir existed so lanes launched them. qa/p4launch.sh now gates on pack-record completeness. Both re-imported clean with the current binary (BMC2 0/204, prominence 0/545 missing) - import code itself verified correct; the partials were bug-#13-era leftovers.
+- Relaunch chain: p5queue2.sh (BMC2 :78 900s, RUNNING) -> p5queue3.sh (prominence) -> p5queue4.sh (p5net+p5spaces retries).
+- OceanBlock: OOM-killed SOLO at 1.78GB anon RSS during mod construction -> KNOWN ISSUE (environmental, 2GB box; dmesg 10:04Z).
+- Skies: ASM "Insufficient maximum stack size" crash reproduced on confirm run -> KNOWN ISSUE (upstream mod/Java).
+- p5-no-network fail explained: fresh netns has lo DOWN, game's log4j NPEs (JVM limitation); p5net.sh now brings lo up first. p5-spaces fail likely collateral of the OOM storm (JRE works standalone with non-ASCII paths); retry queued in p5queue4.
+- prominence mrpack re-downloaded to /tmp/prom.mrpack (447MB, NOT in git - gitignored); BMC2 mrpacks at /tmp/bmc2v1.mrpack (v1 = what the instance uses) and /tmp/bmc2v3.mrpack.

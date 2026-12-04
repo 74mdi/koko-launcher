@@ -17,11 +17,15 @@ fi
 mkdir -p qa/results
 touch "qa/results/.start-$ID"
 START=$(date +%s)
-# plain `unshare -n` is denied in this sandbox; -rm wrapper works
-unshare -rm unshare -n env LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=":$DISP" \
-  SMOKE_INSTANCE=smoke SMOKE_SECS=$SECS \
-  timeout $((SECS+120)) ./target/debug/examples/smoke 1.7.10 "$KOKO_DATA_DIR" \
-  >"$OUT" 2>&1
+# plain `unshare -n` is denied in this sandbox; -rm wrapper works. lo must be
+# brought up inside the namespace: with lo down, the game's own log4j NPEs in
+# NetUtils.getLocalHostname before the window opens (JVM behavior, not koko).
+unshare -rm unshare -n sh -c '
+  ip link set lo up
+  exec env LIBGL_ALWAYS_SOFTWARE=1 DISPLAY='":$DISP"' \
+    SMOKE_INSTANCE=smoke SMOKE_SECS='"$SECS"' \
+    timeout '"$((SECS+120))"' ./target/debug/examples/smoke 1.7.10 '"$KOKO_DATA_DIR"'
+' >"$OUT" 2>&1
 END=$(date +%s)
 
 ALIVE=no; grep -qE "still running after|game still alive" "$OUT" && ALIVE=yes
@@ -40,7 +44,7 @@ print(json.dumps({
   "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
   "id": id, "suite": "phase5", "status": status,
   "alive": alive == "yes", "crash": crash == "yes", "fatal": fatal == "yes",
-  "java": "", "marker": "1.7.10 smoke instance, network namespace removed (unshare -n); boot+log-alive judged, net-errors-in-log=%s" % neterr,
+  "java": "", "marker": "1.7.10 smoke instance, network namespace removed (unshare -n, lo up, no external connectivity); boot+log-alive judged, net-errors-in-log=%s" % neterr,
   "mem_mb": 0, "attempt": 1, "log_tail": "", "screenshot": "",
   "duration_secs": int(dur),
 }))
