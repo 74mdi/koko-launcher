@@ -92,3 +92,6 @@ Boundary probe: 1.16.5 uses DIRECT flow (Singleplayer -> Create New World screen
 
 ## 11:04Z FULL MASTER SWEEP LAUNCHED on instabox
 master.sh validated end-to-end unattended (1.16.5: menu+world pngs, 161s). batch.sh running (resumable via master.jsonl): 112 vanilla alpha->newest (a1.0.4, b1.0, 1.0..26.4-rc-1, snapshots last), then 48 fabric 1.14->26.3. ~2.5-4 min/version => 7-10h total. Results: /data/home/mt/out/master-<loader>-<ver>-{menu,world}.png + master.jsonl. Each wake: pull new pngs (scp /data/home/mt/out/master-*.png), send to parent in batches of 5, commit jsonl snapshot. Watch for BATCH-DONE in out/batch.log.
+
+## 11:19Z 1.0 world-create miss + harness self-verification
+master-vanilla-1.0 "pass" row was a FALSE POSITIVE: world png shows the Select World list - its blind clicks never opened/confirmed the create screen (1.0-1.2.5 also log no spawn markers, so the wait capped silently). Fix: master.sh now VERIFIES world creation (polls the instance saves/ dir + 'Preparing spawn area' log), retries the click sequence up to 3x, and scrots $ID-retryN.png on each failed attempt (shows the actual screen state for diagnosis). Batch continues; 1.0/1.1 will be rerun after. NOTE: 1.0/1.1/1.2.x create-screen layouts may differ from 1.12.2 - if retries fail, probe interactively after the sweep (display is busy while batch runs).
