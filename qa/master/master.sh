@@ -50,16 +50,32 @@ if [ $OLD = 1 ]; then
   # old versions gen fast but log no marker: fixed wait
   sleep 50
 else
-  cl 512 377            # Singleplayer
-  sleep 4
-  cl 350 587            # Create (direct flow) or greyed no-op (list flow)
-  sleep 3
-  cl 663 537            # list: Create New World; ignored if already generating
-  sleep 3
-  cl 350 587            # Create (list flow's create screen); ignored if already generating
-  # wait for spawn gen (modern log markers); cap 8 min
+  INST=$(ls -td $KD/instances/*/ 2>/dev/null | head -1)
+  ATT=0
+  while [ $ATT -lt 3 ]; do
+    ATT=$((ATT+1))
+    cl 512 377            # Singleplayer
+    sleep 4
+    cl 350 587            # Create (direct flow) or greyed no-op (list flow)
+    sleep 3
+    cl 663 537            # list: Create New World; ignored if already generating
+    sleep 3
+    cl 350 587            # Create (list flow's create screen); ignored if already generating
+    # verify: world save dir appears OR spawn-gen log marker
+    for i in $(seq 1 24); do
+      [ -n "$(ls "$INST"minecraft/saves/ 2>/dev/null)" ] && break
+      grep -q 'Preparing spawn area' "$OUT" 2>/dev/null && break
+      kill -0 $PID 2>/dev/null || break
+      sleep 5
+    done
+    [ -n "$(ls "$INST"minecraft/saves/ 2>/dev/null)" ] && break
+    grep -q 'Preparing spawn area' "$OUT" 2>/dev/null && break
+    DISPLAY=":$DISP" scrot -o "$RES/$ID-retry$ATT.png"
+  done
+  # generation wait (modern log markers); cap 8 min
   for i in $(seq 1 96); do
     grep -q 'Time elapsed' "$OUT" 2>/dev/null && break
+    [ -n "$(ls "$INST"minecraft/saves/*/stats 2>/dev/null)" ] && [ $OLD = 0 ] && break
     kill -0 $PID 2>/dev/null || break
     sleep 5
   done
