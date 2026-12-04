@@ -34,3 +34,11 @@
 - Killed a 2.5h orphaned game process (smoke-241) that was squeezing RAM and causing flaky p3 launch fails.
 - Box has only 2GB RAM: keep 2 game lanes max, watch free -m.
 - p5b.sh part2 still pending (no-network + spaces launches) - run.sh overwrites matrix row ids; write launch logic inline instead of reusing run.sh rows.
+
+## 07:41 UTC checkpoint
+- Sandbox restarts kill lanes between wakes; relaunch mods lanes each wake (Xvfb :77/:78/:79 too) and keep polling in-run.
+- mods.sh: 420s launch cap; skip rows for no-build installs; attempts counted only after a row is written. Burned counters for modmenu/entityculling/entitytexturefeatures/fabric-language-kotlin were reset to 1.
+- p3: 1.16.5 nearly done (~79 pass, 21 open incl. no-build fails to be re-marked skip at lane end; 3 launch retries pending); forge lane on 1.20.1 (12 pass).
+- Fixed koko bug #13: verify_file hash-over-size (08e9091). BMC2 import now passes.
+- Pack launch queue (need free slot): ftb-oceanblock (QA_SECS=600), bmc4, ftb-revelation, prominence-ii-hasturian-era, fabulously-optimized, better-mc-fabric-bmc2-3, ftb-presents-stoneblock-2-2, ftb-skies.
+- p5 remaining: no-network launch (unshare -rm unshare -n), spaces-path launch. Write launch inline, not via run.sh (row ids).
