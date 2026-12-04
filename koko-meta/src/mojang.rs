@@ -135,6 +135,18 @@ impl Library {
         if !env.allows(&self.rules) {
             return Ok(None);
         }
+        // launchwrapper 1.9 (1.7.2-era forge) dies with a
+        // ConcurrentModificationException on modern Java 8; 1.12 is the
+        // drop-in fix other launchers use.
+        if is_legacy_launchwrapper(&self.name) {
+            let path = Self::maven_path("net.minecraft:launchwrapper:1.12", None)?;
+            return Ok(Some(LibraryFile {
+                url: format!("https://libraries.minecraft.net/{path}"),
+                path,
+                sha1: None,
+                size: None,
+            }));
+        }
         if !self.natives.is_empty() && self.downloads.as_ref().is_none_or(|d| d.artifact.is_none())
         {
             return Ok(None);
@@ -447,6 +459,19 @@ impl VersionJson {
     }
 }
 
+/// launchwrapper older than 1.12 (1.7.2-era forge pins 1.9).
+fn is_legacy_launchwrapper(name: &str) -> bool {
+    let mut it = name.split(':');
+    if it.next() != Some("net.minecraft") || it.next() != Some("launchwrapper") {
+        return false;
+    }
+    let Some(v) = it.next() else {
+        return false;
+    };
+    let mut nums = v.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    (nums.next().unwrap_or(0), nums.next().unwrap_or(0)) < (1, 12)
+}
+
 fn ga(name: &str) -> String {
     let mut it = name.split(':');
     let g = it.next().unwrap_or("");
@@ -638,5 +663,29 @@ mod old_format_natives_tests {
         // Both the derived old-format url and Mojang's authoritative entry
         // resolve; neither may be dropped.
         assert!(natives.iter().any(|f| f.url == "https://x/n.jar"));
+    }
+}
+
+#[cfg(test)]
+mod launchwrapper_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_launchwrapper_is_upgraded_to_1_12() {
+        let env = Env {
+            os: crate::rules::Os::Linux,
+            arch: "x86_64".into(),
+            features: Default::default(),
+        };
+        let l: Library =
+            serde_json::from_str(r#"{"name":"net.minecraft:launchwrapper:1.9"}"#).unwrap();
+        let f = l.classpath_file(&env).unwrap().unwrap();
+        assert_eq!(
+            f.url,
+            "https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar"
+        );
+        let modern: Library =
+            serde_json::from_str(r#"{"name":"net.minecraft:launchwrapper:1.12"}"#).unwrap();
+        assert!(!is_legacy_launchwrapper(&modern.name));
     }
 }
