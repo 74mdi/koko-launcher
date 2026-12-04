@@ -119,7 +119,7 @@ Result: nothing was removed, so there is no "after" improvement to claim. Produc
 - Bedrock: no APK (and Koko never downloads the game), so skipped.
 - Microsoft account login (device code) end to end: no real account used, offline accounts only.
 - CurseForge packs whose authors block third-party downloads (upstream policy); OceanBlock, BMC2 and Prominence II launches on the 2GB box (OOM or upstream crash). Arbitration reruns on the 8GB instabox are queued after the master sweep and have NOT run yet.
-- Master sweep (alpha to newest, Fabric first to latest): in progress, only the versions listed in qa/master/results.jsonl are done. Vanilla versions 1.0-1.2.5 needed several harness fixes and re-runs; see below.
+- Master sweep (alpha to newest, Fabric first to latest): in progress. As of 17:37Z: 31 rows in qa/master/results.jsonl, 31 pass, last row master-vanilla-1.7.10, sweep order is chronological vanilla (112) then Fabric (48). Each pass row has window title, game jar, process count and crash check recorded, and every menu/world screenshot pair was eye-checked. Known caveats: 1.2.4 crashed once in-game (error report, cause not captured) and passed on a clean re-run, so it is flaky; the first 1.0/1.1/1.2.1 rows were invalid (version arg bug in the harness, since fixed) and were re-run; 1.3-1.6 use a shorter chunk wait.
 
 ## Harness fixes
 
