@@ -4,3 +4,7 @@
 fuzz/target/
 fuzz/Cargo.lock
 *.cmd
+
+# large pack fixtures stay on disk only (github 100MB limit)
+qa/meta/packs/*.zip
+qa/meta/packs/*.mrpack
