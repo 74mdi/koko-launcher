@@ -15,3 +15,4 @@
 - Commit gate: fmt, clippy -D warnings --locked, tests, gen.py --check
 - 02:43Z: bug fix 8d583be quilt loader pick (stable inference + sort). 1.19.2-quilt row will retry in lane (needs lane binary rebuilt: check run.sh builds; else relaunch quilt lane). Check push landed.
 - 02:58Z: quilt lane paused; oom-retry.sh running 7 OOM ids serially at 1024MB on :78 (prerelease pins stripped). After it finishes: relaunch quilt lane on :78. forge lane on :77 unaffected. SMOKE_MEM_MB override added (512 default).
+- 03:21Z: bug fix forge client-jar name (hard link versions/<id>/<id>.jar) - VERIFIED live 1.20.1-forge passes. quilt 1.19 = KNOWN ISSUE (OOM at 1024). oom-retry markers fixed (interrupted runs re-retry). Next: forge lane exhausts -> relaunch forge retry pass (client-jar fix should clear 1.20.1/1.20.3 fatals), then quilt oom-retry pass for 1.19.2-1.20.1 at 1024MB, then neoforge lane on :78.
