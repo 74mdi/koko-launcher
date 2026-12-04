@@ -1,17 +1,34 @@
-# Overnight QA report (running draft, updated 01:15 UTC)
+# Koko Launcher overnight QA report
 
-Branch overnight/2026-12-04. Harness: qa/run.sh (Xvfb, llvmpipe, fake offline account,
-real install+launch pipeline). Pass = menu-stage marker + alive at 60s deadline +
-no crash report + no fatal line. One jsonl line per launch in qa/results/launch.jsonl.
+Updated: 2026-12-04 00:17 UTC (rewritten every ~30 min)
 
-## Phase 0 (done)
-Plan, harness, markers written. Harness verified on 3 known-good versions:
-1.7.10 pass (java 8, 10s to marker), 1.16.5 pass (java 8, 26s), 1.21.4 pass (java 21, 22s).
-Java auto-selection correct on all three eras.
+## Status
+- Phase 0 harness: done, self-check passed (1.7.10/1.16.5/1.21.4).
+- Phase 1 vanilla sweep: RUNNING (lane 1, display :77).
+- Phase 2 loader matrices: RUNNING - fabric lane started in parallel (display :78).
 
-## Phase 1 (running)
-Full vanilla release sweep (103 versions, oldest first) in progress.
-First data point: 1.7.10/1.16.5/1.21.4 all pass (see self-check).
+## Launch results so far
 
-## Bugs found
-None confirmed yet. One transient prepare panic (OBS-1 in STATE.md), not reproduced.
+- 1.7.10-vanilla: **pass** (stage menu, marker 10s, alive yes, crash no, fatal no)
+- 1.16.5-vanilla: **fail** (stage none, marker Nones, alive no, crash no, fatal no)
+- 1.21.4-vanilla: **pass** (stage menu, marker 22s, alive yes, crash no, fatal no)
+- 1.16.5-vanilla: **pass** (stage menu, marker 26s, alive yes, crash no, fatal no)
+- 1.0-vanilla: **fail** (stage none, marker Nones, alive yes, crash no, fatal no)
+- 1.1-vanilla: **fail** (stage none, marker Nones, alive yes, crash no, fatal no)
+- 1.2.1-vanilla: **no-marker-alive** (stage none, marker Nones, alive yes, crash no, fatal no) NOTE: blank-screenshot
+
+## Totals
+
+- pass: 3
+- fail: 3
+- no-marker-alive: 1
+
+## Known issues / notes
+
+- MC 1.0-1.2.1 era: process alive, no menu marker in log, screenshot blank under Xvfb; old-era resource URLs 404 (Mojang removed them). Classified no-marker-alive, menu unverified - environment limitation, not proven launcher bug.
+- Modrinth API (api.modrinth.net) DNS unreachable from the sandbox at 00:15Z; Phase 3 mod lists deferred until it resolves. Mojang/GitHub reachable.
+- Transient io panic during 1.16.5 prepare (once, not reproduced) - OBS-1, watching.
+
+## Untested so far
+- Phases 3-8 (mods, modpacks, accounts, UI, performance, cleanup).
+- Old-era vanilla rows pending retry pass with the final classifier.
