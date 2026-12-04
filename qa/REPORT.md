@@ -24,7 +24,7 @@ pass = menu marker + alive. no-marker-alive = pre-1.13 era (no menu marker exist
 - 1.7.2-forge (incl. explicit 10.12.2.1161): FML 7.2 ConcurrentModificationException on any Java 8 >= 8u20 (MultiMC #3160, wontfix; use 1.7.10+).
 - 1.7.9-legacyfabric: intermediary mapping "Unfixable conflicts" (upstream mapping bug).
 
-## Phase 3 (top mods on real versions) - running
+## Phase 3 (top mods on real versions)
 
 Per MC version (1.16.5, 1.20.1, 1.21.1) x loader (fabric, forge): install each of the top 30 Modrinth mods into a real accumulating instance and launch. Rows p3-<mc>-<loader>-<slug>-install / -launch; per-mod launch logs qa/results/p3-launch-<instance>-<slug>.log.
 
@@ -38,8 +38,8 @@ Status: 1.16.5: 79 pass, 0 skip, 22 open/retry; 1.20.1: 16 pass, 0 skip, 0 open/
 - FTB Revelation (1.12.2): pass.
 - FTB Presents StoneBlock 2 (1.12.2): pass.
 - Fabulously Optimized (mrpack, MC 26.2 on Java 25): pass (menu at 40s) - Mojang's new versioning scheme works end to end.
-- Better MC Fabric BMC2 (mrpack, 1.20.1): exposed bug #13 AND a deeper harness lesson. The first two launches reported no-marker-alive but were actually hangs on the pack's own modal "Your modpack is missing the following mods" dialog (screenshot qa/results/p4-bmc2-dialog.png): the instance was a partial import (35 of 204 index files on disk) left over from the bug-#13-era failed imports. The current import code is verified correct - a fresh import lands 0/204 missing. Stale instance deleted, re-imported clean, relaunch queued.
-- Prominence II Hasturian Era (1.20.1): same story, worse - the partial import had 1 mod jar and hung on Fabric's "Incompatible mods found" dialog. Original import had failed silently for the harness (instance dir exists != import succeeded). Re-imported v4.1.10 clean (0/545 missing), relaunch queued.
+- Better MC Fabric BMC2 (mrpack, 1.20.1): exposed bug #13 AND a deeper harness lesson. The first two launches reported no-marker-alive but were actually hangs on the pack's own modal "Your modpack is missing the following mods" dialog (screenshot qa/results/p4-bmc2-dialog.png): the instance was a partial import (35 of 204 index files on disk) left over from the bug-#13-era failed imports. The current import code is verified correct - a fresh import lands 0/204 missing. Stale instance deleted, re-imported clean. Fresh-import launches OOM on this 2GB box at both 1024MB and a real 768MB heap (java killed at 1.6GB anon RSS during resource reload, dmesg-confirmed) - known issue, environmental; rerun queued on the 8GB instabox.
+- Prominence II Hasturian Era (1.20.1): same story, worse - the partial import had 1 mod jar and hung on Fabric's "Incompatible mods found" dialog. Original import had failed silently for the harness (instance dir exists != import succeeded). Re-imported v4.1.10 clean. The 'hang' was the Essential Mod Update modal (dismissed via scripted click, loading resumed). At 1024MB it OOM'd; at a real 768MB heap the fresh import reaches mod init, then crashes: create_questing's entrypoint hard-depends on FTB Library/Quests classes the v4.1.10 mrpack index does not ship (crash-2026-12-04_10.27.55-client.txt; import verified complete, 394 index + 68 override mods on disk; other pack mods handle the absence gracefully). Points to upstream pack content, not koko; instabox 8GB rerun arbitrates.
 - Harness fix: qa/p4launch.sh now refuses to launch partial imports (verifies every pack-record file exists, or rejects instances with no pack record and <5 mod jars).
 - FTB Skies (1.19.2): import complete (324 mods); launch reaches mod construction, then a pack mod crashes inside ASM analysis ("Insufficient maximum stack size", ASM 9.7 on the mod-loading worker), reproduced deterministically on the confirm run. The launcher side completes; this is an upstream mod/Java compatibility crash - known issue.
 - FTB OceanBlock (1.16.5): import pass (693 mods); solo launch retry reached mod construction, then the Linux OOM killer killed java at 1.78GB anon RSS (dmesg-confirmed, no other game running). Known issue, environmental: this pack's loading footprint exceeds the 2GB QA box. Not a koko bug.
@@ -60,8 +60,8 @@ Status: 1.16.5: 79 pass, 0 skip, 22 open/retry; 1.20.1: 16 pass, 0 skip, 0 open/
 - p5-full-disk: pass - clean ENOSPC error, no panic, no half-written state.
 - GUI: 8 pages screenshotted under Xvfb (home, instances, create, accounts, settings, mod browser, modpack browser, console) - all render. Caveat: typed GUI search is unverifiable headless (no window manager; iced ignores xdotool-injected keys); recorded as a testing-limitation note, not a pass.
 - Earlier phase 5 (previous session): accounts add/use/rename/remove, backup+restore, bogus koko:// rejection, koko://modrinth live install - all pass. Bedrock skipped (no APK, per spec).
-- p5-no-network-launch: first attempt failed inside the game's own log4j (NetUtils.getLocalHostname NPE) because a fresh network namespace has lo DOWN - JVM limitation, not koko. Harness fixed (ip link set lo up inside the netns), retry queued.
-- p5-spaces-path-launch: first attempt failed with a JVM bootstrap error ("Error loading java.security file") while the box was inside OceanBlock's OOM storm; the same JRE binary works standalone with non-ASCII paths (verified directly). Retry queued on a quiet box.
+- p5-no-network-launch: first attempt failed inside the game's own log4j (NetUtils.getLocalHostname NPE) because a fresh network namespace has lo DOWN - JVM limitation, not koko. Harness fixed (ip link set lo up inside the netns); retry PASS (offline account, menu + alive, zero network).
+- p5-spaces-path-launch: first attempt failed with a JVM bootstrap error ("Error loading java.security file") while the box was inside OceanBlock's OOM storm; the same JRE binary works standalone with non-ASCII paths (verified directly). Retry PASS on a quiet box: 1.21.1 vanilla under a data dir with spaces + non-ASCII reached the menu and stayed alive - bug #14 (UTF-8 locale for the game child) verified end to end.
 
 ## Bugs fixed in this run
 
@@ -114,5 +114,6 @@ An earlier draft of this report said api.modrinth.net was down globally. That wa
 
 ## In flight
 
-- Big packs BMC2 + Prominence II: final solo retries at a real 768MB heap (previous tries OOM'd at 1.6-1.8GB RSS even solo). OOM again = environmental known issue (2GB QA box).
-- p5-spaces-path-launch: retry queued to verify the bug-#14 locale fix end to end.
+- Master test (user request): every supported version alpha-to-newest + Fabric first-to-latest, launched through koko on the instabox 8GB VM, main-menu + in-world screenshots per version. Harness armed; build in progress.
+- Instabox reruns of BMC2, OceanBlock, Prominence II to arbitrate the environmental OOMs (and prominence's create_questing crash) on a box with real headroom.
+- All overnight phases 0-5 complete; phases 7/8 drafted. Final report after the instabox arbitrations.

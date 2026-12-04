@@ -1,0 +1,2 @@
+list rc=0: roinst                   1.21.1     Vanilla  roinst
+create rc=1: error: io: Permission denied (os error 13)
