@@ -28,9 +28,9 @@ while read -r ID MC LOADER LVER; do
   [ -f "qa/results/.oom1024-$ID" ] && continue
   touch "qa/results/.oom1024-$ID"
   echo "oom-retry $ID at 1024MB"
-  # Never pin a prerelease loader version recorded by the buggy picker:
-  # let smoke resolve the newest stable through the fixed logic.
-  case "$LVER" in *-*) LVER="";; esac
+  # Never pin the recorded loader version: let smoke resolve the newest
+  # stable through the fixed logic, and keep the sweep's test id.
+  LVER=""
   if [ "$LOADER" = vanilla ]; then
     SMOKE_MEM_MB=1024 sh qa/run.sh "$MC"
   else
