@@ -1,35 +1,45 @@
 # Koko Launcher overnight QA report
 
-Updated: 2026-12-04 00:44 UTC (rewritten every ~30 min)
+Updated: 2026-12-04 01:23 UTC (rewritten every ~30 min)
 
 ## Status
 - Phase 0 harness: done, self-check passed (1.7.10/1.16.5/1.21.4).
-- Phase 1 vanilla sweep: RUNNING (lane 1, display :77), retry pass for old-era rows in progress.
-- Phase 2 loader matrices: RUNNING - fabric lane (display :78).
+- Phase 1 vanilla sweep: RUNNING (lane 1) - old era done (terminal no-marker-alive), at ~1.10.x now and fast (~20s/version).
+- Phase 2 loader matrices: RUNNING - fabric lane at ~1.17. quilt/forge/neoforge/legacyfabric/babric lists ready.
+- Phase 3 mods: BLOCKED on the Modrinth outage (see notes). CurseForge mods possible via cf-add as a fallback.
+- Phase 4 modpacks: harness ready (qa/pack.sh: CLI import, launch by name, delete on pass); Prism fixture + 2 CurseForge packs + 3 FTB packs queued; Modrinth .mrpack rows pending DNS.
+- Phase 5 CLI sweep: DONE, 68/68 pass (every subcommand --help + read-only runs + offline account lifecycle + instance create on a scratch dir).
 
-## Totals so far (40 runs)
+## Launch matrix totals (distinct versions, latest attempt): 63
 
-- pass: 8
-- fail: 4
-- no-marker-alive: 22
-- crash: 6
+- pass: 44
+- no-marker-alive: 19
+
+## CLI sweep: 68 checks
+
+- pass: 68
 
 ## Bugs found and fixed
 
-- **98e63cc (confirmed launcher bug, fixed, validated)**: merging a loader profile over vanilla dropped the natives-carrying duplicate library entries (Mojang's own 1.14 JSON lists each lwjgl lib twice: jar entry, then the entry with the natives classifiers). Empty natives dir => crash `UnsatisfiedLinkError: Failed to locate library: liblwjgl.so` on every LWJGL3 loader install of affected versions. Same symptom family as the user's crash tonight. Vanilla unaffected. Fix: dedup only against the loader's own libraries; regression test koko-meta/tests/merge_regression.rs (both directions). Validated live: 1.14, 1.14.1, 1.14.2 fabric all pass after the fix (all crashed before).
+- **98e63cc (confirmed launcher bug, fixed, validated)**: merging a loader profile over vanilla dropped the natives-carrying duplicate library entries (Mojang's own 1.14 JSON lists each lwjgl lib twice). Empty natives dir => `UnsatisfiedLinkError: Failed to locate library: liblwjgl.so` on LWJGL3 loader installs of affected versions. Same symptom family as the user's crash tonight. Fix: dedup only against the loader's own libraries; regression test added. Validated live: 1.14/1.14.1/1.14.2/1.15 fabric all pass after the fix (crashed before).
+
+## Findings (not bugs)
+
+- The CLI has NO --json output mode at all (the spec assumed one). Every command's --help works; nothing to validate. Decision needed only if machine-readable output is a goal.
 
 ## Harness improvements during the run
 
-- Early stop 10s after the menu marker (modern versions need 150s+ to reach it under llvmpipe; passes now take marker+11s instead of the full cap).
-- Crash scan scoped to the run's own instance (parallel lanes poisoned each other; 4 false-positive vanilla 'crash' rows dropped).
+- Early stop 10s after the menu marker; passes now take marker+11s (1.7.x: ~19s/version).
+- Crash scan scoped to the run's own instance (parallel lanes poisoned each other; 4 false positives dropped).
 - dash kill builtin rejects `--`; group TERM via `kill -TERM -PGID`.
-- Pre-1.13 versions cap at 75s (they never print a marker).
+- Pre-1.13 no-marker-alive rows are terminal (no marker exists to wait for); 75s cap for that era.
+- Sandbox pauses kill the lanes; every wake relaunches them (they resume by skipping passes).
 
 ## Known issues / notes
 
-- MC 1.0-1.5 era: process alive, no menu marker in log (those versions never print one), screenshot blank under Xvfb; old resource URLs 404 (Mojang removed them). Classified no-marker-alive, menu unverified - environment limitation, not a launcher bug.
-- Modrinth incident: api.modrinth.net NXDOMAIN worldwide since ~00:15Z Dec 4 (verified via 1.1.1.1 + dns.google; apex resolves). Every launcher affected. Phase 3 (mods) + Modrinth modpack tests wait; re-checked each wake. Technic/CurseForge unaffected.
-- Transient io panic during 1.16.5 prepare (once, not reproduced) - OBS-1, watching.
+- MC 1.0-1.6 era: process alive, no menu marker (those versions never print one), screenshot blank under Xvfb; old resource URLs 404 (Mojang removed them). Classified no-marker-alive, menu unverified - environment limitation, not a launcher bug.
+- Modrinth incident: api.modrinth.net NXDOMAIN worldwide since ~00:15Z Dec 4 (verified via 1.1.1.1 + dns.google; apex resolves). Every launcher affected. Phase 3 + Modrinth modpack rows wait; re-checked every wake. CurseForge + FTB unaffected.
+- OBS-1: one transient io panic during a 1.16.5 prepare (not reproduced; the log was rotated). Watching.
 
 ## Untested so far
-- Phases 3-8 (mods, modpacks, accounts, UI, performance, cleanup).
+- Phases 3, 4 (harness ready), 5 GUI screens / interrupted downloads / full disk / paths, 6-8.
