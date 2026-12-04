@@ -6,6 +6,6 @@
   then phase1b.list, then phase2-*.list (OLDEST/RECOMMENDED resolution implemented in smoke.rs)
 - Old-era classification: no marker + alive + no crash/fatal => no-marker-alive (screenshot checked non-blank)
 - Modrinth: api.modrinth.net is NXDOMAIN globally since ~00:15Z (confirmed via Cloudflare+Google DoH; modrinth.net itself resolves) - a Modrinth-side incident, not the sandbox. Phases needing Modrinth (3 mods, part of 4 modpacks) wait; Technic/CurseForge modpack tests unaffected. Re-check each wake.
-- Harness: early-stop 10s after menu marker (log line 'game still alive'), 180s marker cap, 75s pre-1.13 cap, crash scan scoped to own instance (atomic replaces)
+- Harness (early-stop verified: 1.14.2-fabric marker 147s dur 158s): early-stop 10s after menu marker (log line 'game still alive'), 180s marker cap, 75s pre-1.13 cap, crash scan scoped to own instance (atomic replaces)
 - Data dir /tmp/qa-data, Xvfb :77 managed by run.sh
 - Commit gate: fmt, clippy -D warnings --locked, tests, gen.py --check
