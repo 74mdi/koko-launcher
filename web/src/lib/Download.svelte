@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { base } from '$app/paths';
   import Icon from '$lib/Icon.svelte';
   import { API, shape, recommend, linuxAlternatives, detectDistro, formatSize, OS_LABEL, DISTRO_LABEL, DISTRO_CHOICES, SHORT } from '$lib/releases.js';
 
@@ -70,13 +71,18 @@
 {#if release}
   <div class="hero-dl">
     {#if pick}
-      <a class="btn big" href={pick.url}>
+      <!-- On the landing page (compact) the button only leads to the download page; the file is picked there. -->
+      <a class="btn big" href={compact ? `${base}/download` : pick.url}>
         <Icon name="download" />
         <span>Download for {OS_LABEL[pick.os]}</span>
-        <small>{release.tag} · {formatSize(pick.size)}</small>
+        <small>{release.tag}{compact ? '' : ' · ' + formatSize(pick.size)}</small>
       </a>
-      <p class="dim">{pick.name}{compact ? '' : '. Other systems and formats are in the list below.'}</p>
-      {#if pick.os === 'linux'}
+      {#if compact}
+        <p class="dim">Opens the download page, where {pick.name} is suggested for you.</p>
+      {:else}
+        <p class="dim">{pick.name}. Other systems and formats are in the list below.</p>
+      {/if}
+      {#if pick.os === 'linux' && !compact}
         <p class="dim">
           {#if chosen}Showing the pick for your choice below.
           {:else if distro}Looks like {DISTRO_LABEL[distro]} (from your browser, which can be wrong).
