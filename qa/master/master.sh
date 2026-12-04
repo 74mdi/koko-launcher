@@ -13,11 +13,11 @@ INST=smoke; TARGET=$P/kl-target/debug/examples/smoke
 OLD=false; case "$VER" in rd-*|c0*|inf*|a*|b*) OLD=true;; esac
 OLDRELEASE=false; case "$VER" in 1.0|1.1|1.2|1.2.1|1.2.2|1.2.3|1.2.4|1.2.5) OLDRELEASE=true;; esac
 ( pgrep Xvfb >/dev/null || (Xvfb :90 -screen 0 1024x768x24 & sleep 1) ) >/dev/null 2>&1
-rm -rf /tmp/koko-smoke/instances/$INST
+rm -rf /data/home/qa-data/instances/$INST
 [ "$OLD" = true ] || [ "$OLDRELEASE" = true ] && rm -rf $HOME/.minecraft/saves
 L=$OUT/$ID.log; rm -f "$L"
-SMOKE_MC="$VER" SMOKE_SECS=1500 SMOKE_MODE=batch timeout -s INT -k 20 90 $TARGET >$OUT/launch-$ID.json 2>/dev/null
-if [ "$LOADER" = vanilla ]; then nohup env SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET >"$L" 2>&1 & else nohup env SMOKE_LOADER=$LOADER SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET >"$L" 2>&1 & fi
+SMOKE_MC="$VER" SMOKE_SECS=1500 SMOKE_MODE=batch timeout -s INT -k 20 90 $TARGET "$VER" $P/qa-data >$OUT/launch-$ID.json 2>/dev/null
+if [ "$LOADER" = vanilla ]; then nohup env SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET "$VER" $P/qa-data >"$L" 2>&1 & else nohup env SMOKE_LOADER=$LOADER SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET "$VER" $P/qa-data >"$L" 2>&1 & fi
 SPID=$!
 cl(){ xdotool mousemove $1 $2; sleep 0.5; xdotool mousedown 1; sleep 0.4; xdotool mouseup 1; sleep 1; }
 found(){ grep -qE 'Created:|Sound engine|atlas|Stopping!|Stopping worker' "$L" || { grep -q 'LWJGL' "$L" && [ $(( $(date +%s) - $(stat -c %Y "$L") )) -gt 25 ]; }; }
@@ -34,7 +34,7 @@ else
     [ $a -gt 1 ] && { scrot -o $OUT/$ID-retry$((a-1)).png; cl 512 600; sleep 2; cl 512 377; sleep 2; }
     cl 350 587; sleep 2; cl 663 537; sleep 2; cl 350 587; sleep 2
     for i in $(seq 1 24); do sleep 5
-      if [ -n "$(ls -d /tmp/koko-smoke/instances/$INST/minecraft/saves/*/ $HOME/.minecraft/saves/*/ 2>/dev/null)" ]; then pass=1; break; fi
+      if [ -n "$(ls -d /data/home/qa-data/instances/$INST/minecraft/saves/*/ $HOME/.minecraft/saves/*/ 2>/dev/null)" ]; then pass=1; break; fi
     done
     [ $pass -eq 1 ] && break
   done
