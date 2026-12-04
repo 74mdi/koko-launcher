@@ -101,7 +101,11 @@ async fn main() {
                 Some(Event::Exited { code }) => { println!("exited: {code:?}"); break; }
                 None => break,
             },
-            _ = &mut deadline => { println!("still running after {secs}s, stopping"); p.stop(std::time::Duration::from_secs(5)).await; }
+            _ = &mut deadline => {
+                println!("still running after {secs}s, stopping");
+                p.stop(std::time::Duration::from_secs(5)).await;
+                break;
+            }
         }
     }
     for h in koko_launch::analyze(&log) {

@@ -15,3 +15,10 @@ fatal = [
     "Fatal",
     "A fatal error has been detected by the Java Runtime Environment",
 ]
+
+# Old-era observations (NOT pass markers): alpha/beta/early releases log these
+# during startup but nothing at the menu. For those versions the harness
+# reports no-marker-alive and the screenshot is the menu evidence:
+#   "27 achievements" / "174 recipes"      content loaded
+#   "Starting up SoundSystem"              audio init
+#   "Loading current icons for window"     window/display init

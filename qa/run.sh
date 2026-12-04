@@ -69,6 +69,18 @@ if [ "$STAGE" = menu ] && [ "$ALIVE" = yes ] && [ "$CRASH" = no ] && [ "$FATAL" 
 elif [ "$CRASH" = yes ]; then RESULT=crash
 elif [ "$FATAL" = yes ]; then RESULT=fatal
 elif [ "$STAGE" = menu ]; then RESULT="menu-but-not-alive"
+elif [ "$ALIVE" = yes ]; then
+  # Old versions (<=1.5.2 era) log no menu marker: alive with no crash and no
+  # fatal line is its own outcome. Screenshot as visual evidence.
+  RESULT="no-marker-alive"
+  [ ! -f "qa/results/$ID.png" ] && DISPLAY=":$DISPLAY_NUM" scrot -o "qa/results/$ID.png" 2>/dev/null
+fi
+NOTE=""
+if [ -f "qa/results/$ID.png" ]; then
+  SD=$(convert "qa/results/$ID.png" -colorspace Gray -format "%[fx:standard_deviation]" info: 2>/dev/null)
+  if [ -n "$SD" ] && [ "$(python3 -c "print(1 if float('$SD') < 0.01 else 0)" 2>/dev/null)" = 1 ]; then
+    NOTE="blank-screenshot"
+  fi
 fi
 
 JAVA=$(sed -n 's/^java: .*(\(.*\))$/\1/p' "$OUT" | head -1)
@@ -77,10 +89,10 @@ LOADERV=$(sed -n 's/^loader [a-z]* \(.*\)$/\1/p' "$OUT" | head -1)
 CACHE_MB=$(du -sm "$KOKO_DATA_DIR" 2>/dev/null | cut -f1)
 
 python3 - "$ID" "$V" "$LOADER" "$LVER" "$LOADERV" "$RESULT" "$STAGE" "$ALIVE" "$CRASH" "$FATAL" \
-  "$JAVA" "$JAVAP" "$MARKER_AT" "$((END-START))" "$CACHE_MB" <<'PY' >> qa/results/launch.jsonl
+  "$JAVA" "$JAVAP" "$MARKER_AT" "$((END-START))" "$CACHE_MB" "$NOTE" <<'PY' >> qa/results/launch.jsonl
 import json, sys
 (id, v, loader, lver, loaderv, result, stage, alive, crash, fatal,
- java, javap, marker_at, dur, cache) = sys.argv[1:16]
+ java, javap, marker_at, dur, cache, note) = sys.argv[1:17]
 print(json.dumps({
   "id": id, "mc": v, "loader": loader,
   "loader_version": lver or loaderv or None,
@@ -88,6 +100,7 @@ print(json.dumps({
   "fatal": fatal, "java": java or None, "java_path": javap or None,
   "marker_secs": int(marker_at) if marker_at else None,
   "duration_secs": int(dur), "cache_mb": int(cache),
+  "note": note or None,
 }))
 PY
 
