@@ -4,8 +4,8 @@ Updated: 2026-12-04 01:23 UTC (rewritten every ~30 min)
 
 ## Status
 - Phase 0 harness: done, self-check passed (1.7.10/1.16.5/1.21.4).
-- Phase 1 vanilla sweep: RUNNING (lane 1) - old era done (terminal no-marker-alive), at ~1.10.x now and fast (~20s/version).
-- Phase 2 loader matrices: RUNNING - fabric lane at ~1.17. quilt/forge/neoforge/legacyfabric/babric lists ready.
+- Phase 1 vanilla sweep: COMPLETE - 103/103 (pass with menu markers 1.7.10+; terminal no-marker-alive for the no-marker old era). Alpha/beta/snapshot spot-checks (1b) running.
+- Phase 2 loader matrices: FABRIC COMPLETE (60/60 pass incl. OLDEST/RECOMMENDED pins). Quilt running (green so far); forge/neoforge/legacyfabric/babric queued.
 - Phase 3 mods: BLOCKED on the Modrinth outage (see notes). CurseForge mods possible via cf-add as a fallback.
 - Phase 4 modpacks: harness ready (qa/pack.sh: CLI import, launch by name, delete on pass); Prism fixture + 2 CurseForge packs + 3 FTB packs queued; Modrinth .mrpack rows pending DNS.
 - Phase 5 CLI sweep: DONE, 68/68 pass (every subcommand --help + read-only runs + offline account lifecycle + instance create on a scratch dir).

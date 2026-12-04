@@ -3,7 +3,7 @@
   setsid nohup sh qa/batch.sh qa/results/phase1.list > qa/results/batch.log 2>&1 &
   setsid nohup env QA_DISPLAY=78 sh qa/batch.sh qa/results/phase2-fabric.list > qa/results/batch-fabric.log 2>&1 &
 - Branch: overnight/2026-12-04 (never push to main)
-- Now: Phase 1 vanilla at ~1.19.x; fabric lane at 1.21.8 (list nearly done). When a fabric BATCH_DONE appears in qa/results/batch-fabric.log, start the quilt lane on :78: setsid nohup env QA_DISPLAY=78 sh qa/batch.sh qa/results/phase2-quilt.list > qa/results/batch-quilt.log 2>&1 &
+- Now: PHASE 1 VANILLA COMPLETE (103/103). FABRIC COMPLETE (60/60). Lanes: quilt (phase2-quilt.list) on :78, phase1b (alpha/beta/snapshots) on :77. When phase1b finishes, start forge on :77: setsid nohup sh qa/batch.sh qa/results/phase2-forge.list > qa/results/batch-forge.log 2>&1 &  | when quilt finishes, start neoforge on :78, then legacyfabric, then babric
 - Results: qa/results/launch.jsonl (append), logs qa/results/<id>.log, shots qa/results/<id>.png
 - Pre-1.13 no-marker-alive rows are terminal (batch.sh skips them; no marker exists to wait for)
 - Next: when phase1.list exhausts, re-run batch.sh on phase1.list (retries non-passes, max 3),
