@@ -19,7 +19,6 @@ for MC in $(echo "$MCS" | tr ',' ' '); do
     [ -z "$slug" ] && continue
     AFILE="qa/results/.p3attempts-$INST-$slug"
     N=$(cat "$AFILE" 2>/dev/null || echo 0); [ "$N" -ge 3 ] && continue
-    echo $((N + 1)) > "$AFILE"
     if grep -q "\"id\": \"p3-$MC-$LOADER-$slug-launch\"" qa/results/launch.jsonl 2>/dev/null && grep "\"id\": \"p3-$MC-$LOADER-$slug-launch\"" qa/results/launch.jsonl | grep -q pass; then continue; fi
     if $K mods add "$INST" "$slug" --data-dir "$DD" > "qa/results/p3-add-$INST-$slug.log" 2>&1; then
       row "p3-$MC-$LOADER-$slug-install" "$MC" "$LOADER" pass
@@ -40,6 +39,7 @@ for MC in $(echo "$MCS" | tr ',' ' '); do
     RES=$(echo "$LAST" | python3 -c "import json,sys; print(json.loads(sys.stdin.read())['result'])" 2>/dev/null || echo fail)
     # rename the generic row to the mod-scoped id by appending ours too
     row "p3-$MC-$LOADER-$slug-launch" "$MC" "$LOADER" "$RES"
+    echo $((N + 1)) > "$AFILE"
   done < "$SLUGS"
   rm -rf "$DD/instances/$INST"
 done
