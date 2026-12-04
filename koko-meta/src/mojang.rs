@@ -190,22 +190,48 @@ impl Library {
         let Some(key) = self.classifier_key(env) else {
             return Ok(None);
         };
-        let Some(a) = self
+        if let Some(a) = self
             .downloads
             .as_ref()
             .and_then(|d| d.classifiers.get(&key))
-        else {
+        {
+            let path = match &a.path {
+                Some(p) => p.clone(),
+                None => Self::maven_path(&self.name, Some(&key))?,
+            };
+            return Ok(Some(LibraryFile {
+                path,
+                url: a.url.clone(),
+                sha1: Some(a.sha1.clone()),
+                size: Some(a.size),
+            }));
+        }
+        // Old format (1.6-era forge versionInfo): a natives map without any
+        // downloads block. Derive the classifier jar from the maven base,
+        // the same way classpath_file does. A downloads block that simply
+        // lacks this platform's classifier stays a no-result.
+        if self.downloads.is_some() {
             return Ok(None);
-        };
-        let path = match &a.path {
-            Some(p) => p.clone(),
-            None => Self::maven_path(&self.name, Some(&key))?,
-        };
+        }
+        let path = Self::maven_path(&self.name, Some(&key))?;
+        let base = self
+            .url
+            .clone()
+            .unwrap_or_else(|| "https://libraries.minecraft.net/".to_string());
+        let url = format!(
+            "{}{}",
+            if base.ends_with('/') {
+                base
+            } else {
+                format!("{base}/")
+            },
+            path
+        );
         Ok(Some(LibraryFile {
             path,
-            url: a.url.clone(),
-            sha1: Some(a.sha1.clone()),
-            size: Some(a.size),
+            url,
+            sha1: None,
+            size: None,
         }))
     }
 }
@@ -341,9 +367,20 @@ impl VersionJson {
         // intentional same-GA duplicates (1.14 ships lwjgl twice, the second entry
         // holds the natives classifiers), and dropping those loses the natives.
         let loader_keys: Vec<String> = self.libraries.iter().map(|l| ga(&l.name)).collect();
+        // A bare loader entry (old forge versionInfo: no downloads, no url)
+        // cannot produce a file, so it must not shadow the parent's
+        // downloads-carrying entry for the same library.
+        let usable_keys: Vec<String> = self
+            .libraries
+            .iter()
+            .filter(|l| l.downloads.is_some() || l.url.is_some())
+            .map(|l| ga(&l.name))
+            .collect();
         let mut libs = self.libraries;
         for l in parent.libraries {
-            if !loader_keys.iter().any(|k| *k == ga(&l.name)) {
+            if !loader_keys.iter().any(|k| *k == ga(&l.name))
+                || !usable_keys.iter().any(|k| *k == ga(&l.name))
+            {
                 libs.push(l);
             }
         }
@@ -543,5 +580,63 @@ mod tests {
         assert_eq!(m.libraries[0].name, "net.fabricmc:fabric-loader:0.16.9");
         assert!(m.asset_index.is_some());
         assert_eq!(m.required_java(), 21);
+    }
+}
+
+#[cfg(test)]
+mod old_format_natives_tests {
+    use super::*;
+
+    fn env() -> Env {
+        Env {
+            os: crate::rules::Os::Linux,
+            arch: "x86_64".into(),
+            features: Default::default(),
+        }
+    }
+
+    #[test]
+    fn old_format_natives_derive_the_maven_url() {
+        // 1.6-era forge versionInfo entry: natives map, no downloads block.
+        let l: Library = serde_json::from_str(
+            r#"{"name":"org.lwjgl.lwjgl:lwjgl-platform:2.9.0",
+                "natives":{"linux":"natives-linux","osx":"natives-osx","windows":"natives-windows"}}"#,
+        )
+        .unwrap();
+        let f = l.natives_file(&env()).unwrap().unwrap();
+        assert_eq!(
+            f.url,
+            "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl-platform/2.9.0/lwjgl-platform-2.9.0-natives-linux.jar"
+        );
+    }
+
+    #[test]
+    fn merge_prefers_the_parents_downloadable_entry() {
+        let parent: VersionJson = serde_json::from_str(
+            r#"{"id":"1.6.4","downloads":{"client":{"sha1":"a","size":1,"url":"https://x/c.jar"}},
+                "libraries":[
+                  {"name":"org.lwjgl.lwjgl:lwjgl-platform:2.9.0",
+                   "natives":{"linux":"natives-linux"},
+                   "downloads":{"classifiers":{"natives-linux":{"sha1":"b","size":2,"url":"https://x/n.jar"}}}}]}"#,
+        )
+        .unwrap();
+        let child: VersionJson = serde_json::from_str(
+            r#"{"id":"1.6.4-Forge9.11.1.1345",
+                "libraries":[
+                  {"name":"org.lwjgl.lwjgl:lwjgl-platform:2.9.0",
+                   "natives":{"linux":"natives-linux"}},
+                  {"name":"net.minecraftforge:forge:1.6.4-9.11.1.1345","url":"https://maven.minecraftforge.net/"}]}"#,
+        )
+        .unwrap();
+        let merged = child.merged_over(parent);
+        let natives: Vec<_> = merged
+            .libraries
+            .iter()
+            .filter_map(|l| l.natives_file(&env()).transpose())
+            .collect::<Result<_, _>>()
+            .unwrap();
+        // Both the derived old-format url and Mojang's authoritative entry
+        // resolve; neither may be dropped.
+        assert!(natives.iter().any(|f| f.url == "https://x/n.jar"));
     }
 }
