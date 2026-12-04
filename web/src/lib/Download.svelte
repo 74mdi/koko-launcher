@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import Icon from '$lib/Icon.svelte';
-  import { API, shape, recommend, linuxAlternatives, detectDistro, formatSize, OS_LABEL, DISTRO_LABEL, SHORT } from '$lib/releases.js';
+  import { API, shape, recommend, linuxAlternatives, detectDistro, formatSize, OS_LABEL, DISTRO_LABEL, DISTRO_CHOICES, SHORT } from '$lib/releases.js';
 
   let { initial = null, compact = false } = $props();
   let release = $state(initial);
@@ -9,6 +9,8 @@
   let pick = $state(null);
   let alts = $state([]);
   let distro = $state(null);
+  let chosen = $state(null);
+  const KEY = 'koko-distro';
   let copied = $state('');
 
   const groups = $derived(
@@ -28,12 +30,19 @@
     if (!release) return;
     const nav = navigator;
     const plat = nav.userAgentData?.platform || nav.platform || '';
-    pick = recommend(release.assets, nav.userAgent, plat);
+    pick = recommend(release.assets, nav.userAgent, plat, chosen);
     alts = linuxAlternatives(release.assets, pick, nav.userAgent, plat);
-    distro = pick?.os === 'linux' ? detectDistro(nav.userAgent) : null;
+    distro = pick?.os === 'linux' ? (chosen && chosen !== 'other' ? chosen : chosen ? null : detectDistro(nav.userAgent)) : null;
+  }
+
+  function setDistro(d) {
+    chosen = d;
+    try { localStorage.setItem(KEY, d); } catch {}
+    choose();
   }
 
   onMount(async () => {
+    try { chosen = localStorage.getItem(KEY); } catch {}
     choose();
     try {
       const r = await fetch(API, { headers: { accept: 'application/vnd.github+json' } });
@@ -69,12 +78,19 @@
       <p class="dim">{pick.name}{compact ? '' : '. Other systems and formats are in the list below.'}</p>
       {#if pick.os === 'linux'}
         <p class="dim">
-          {#if distro}Looks like {DISTRO_LABEL[distro]} (from your browser, which can be wrong).
+          {#if chosen}Showing the pick for your choice below.
+          {:else if distro}Looks like {DISTRO_LABEL[distro]} (from your browser, which can be wrong).
           {:else}Your browser does not say which distro this is, so the AppImage is the pick; it runs on most.{/if}
           {#if alts.length}
             Also:
             {#each alts as a, i}<a href={a.url}>{SHORT[a.kind]}</a>{i < alts.length - 1 ? ', ' : ''}{/each}.
           {/if}
+        </p>
+        <p class="picker">
+          <span class="dim">I use:</span>
+          {#each DISTRO_CHOICES as [id, label]}
+            <button class:on={(chosen ?? distro) === id} onclick={() => setDistro(id)}>{label}</button>
+          {/each}
         </p>
         {#if alts.some((a) => a.kind === 'flatpak')}
           <p class="dim">Flatpak: <code>flatpak install --user ./{alts.find((a) => a.kind === 'flatpak').file}</code></p>

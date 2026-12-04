@@ -59,6 +59,7 @@ export function detectDistro(ua = '') {
   return null;
 }
 
+export const DISTRO_CHOICES = [['debian', 'Debian / Ubuntu'], ['fedora', 'Fedora / openSUSE'], ['arch', 'Arch'], ['other', 'Other']];
 export const DISTRO_LABEL = { debian: 'Debian / Ubuntu', fedora: 'Fedora / openSUSE', arch: 'Arch Linux' };
 const NATIVE_KIND = { debian: 'deb', fedora: 'rpm', arch: 'arch' };
 
@@ -67,7 +68,7 @@ function isArm(s) {
 }
 
 // Best match for this visitor, or null when nothing fits (phones, BSD, ...).
-export function recommend(assets, ua = '', platform = '') {
+export function recommend(assets, ua = '', platform = '', pickedDistro = null) {
   const s = `${ua} ${platform}`;
   let os = null;
   if (/android|iphone|ipad|ipod/i.test(s)) return null;
@@ -77,7 +78,8 @@ export function recommend(assets, ua = '', platform = '') {
   if (!os) return null;
   const arch = os === 'linux' && isArm(s) ? 'arm64' : 'x64';
   if (os === 'linux') {
-    const distro = detectDistro(ua);
+    // pickedDistro is the visitor's own choice ('other' means no native package); it beats the guess.
+    const distro = pickedDistro ? (pickedDistro === 'other' ? null : pickedDistro) : detectDistro(ua);
     const native = distro && assets.find((a) => a.kind === NATIVE_KIND[distro] && (a.arch === arch || a.arch === 'any'));
     if (native) return native;
   }
