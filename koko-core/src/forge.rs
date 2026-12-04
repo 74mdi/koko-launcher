@@ -139,7 +139,12 @@ pub async fn ensure_installed(
     version: &str,
 ) -> Result<String, CoreError> {
     if let Some(id) = find_profile(layout, kind, version) {
-        return Ok(id);
+        if generated_libs_present(layout, &id) {
+            return Ok(id);
+        }
+        // An interrupted installer can leave the profile json without the
+        // jars its processors generate (empty-url entries). Wipe and re-run.
+        let _ = std::fs::remove_dir_all(layout.versions().join(&id));
     }
     let mut jar: PathBuf = PathBuf::new();
     let mut last_err = None;
@@ -180,6 +185,33 @@ pub async fn ensure_installed(
     find_profile(layout, kind, version).ok_or_else(|| {
         CoreError::Invalid("the installer finished but wrote no version profile".into())
     })
+}
+
+/// Every jar the profile's processors were supposed to generate (library
+/// entries with an empty download url) exists on disk.
+fn generated_libs_present(layout: &Layout, id: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(layout.version_json(id)) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    v["libraries"]
+        .as_array()
+        .map(|libs| {
+            libs.iter().all(|l| {
+                let generated = l["downloads"]["artifact"]["url"].as_str() == Some("");
+                if !generated {
+                    return true;
+                }
+                l["name"]
+                    .as_str()
+                    .and_then(maven_rel_path)
+                    .map(|rel| layout.libraries().join(rel).exists())
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(true)
 }
 
 /// Old-style installer: take `versionInfo` from install_profile.json as the version json.
@@ -239,7 +271,11 @@ pub fn old_profile_version(
 pub fn maven_rel_path(coord: &str) -> Option<String> {
     let mut p = coord.split(':');
     let (g, a, v) = (p.next()?, p.next()?, p.next()?);
-    Some(format!("{}/{a}/{v}/{a}-{v}.jar", g.replace('.', "/")))
+    let classifier = p.next().map(|c| format!("-{c}")).unwrap_or_default();
+    Some(format!(
+        "{}/{a}/{v}/{a}-{v}{classifier}.jar",
+        g.replace('.', "/")
+    ))
 }
 
 fn read_zip_bytes(jar: &Path, name: &str) -> Option<Vec<u8>> {

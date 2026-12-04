@@ -209,6 +209,16 @@ pub fn build(spec: &LaunchSpec, host: &Env) -> Result<LaunchCommand, LaunchError
                     s
                 }));
             }
+            // fmlloader finds its libraries through the libraryDirectory
+            // property, defaulting to a relative `libraries` that only the
+            // official launcher's working directory satisfies. Slim forge
+            // 49+ profiles do not set it.
+            if !jvm.iter().any(|a| a.starts_with("-DlibraryDirectory=")) {
+                jvm.push(format!(
+                    "-DlibraryDirectory={}",
+                    path_str(&spec.libraries_dir)
+                ));
+            }
             for x in &a.game {
                 game.extend(x.resolve(&env).into_iter().map(|s| substitute(&s, &vars)));
             }
@@ -328,8 +338,10 @@ mod tests {
             .iter()
             .position(|a| a == "net.minecraft.client.main.Main")
             .unwrap();
-        assert_eq!(c.args[i - 1], format!("/l/a.jar{CP_SEP}/v/client.jar"));
-        assert_eq!(c.args[i - 2], "-cp");
+        assert_eq!(c.args[i - 2], format!("/l/a.jar{CP_SEP}/v/client.jar"));
+        assert_eq!(c.args[i - 3], "-cp");
+        // fmlloader's library search, added when the profile does not set it
+        assert_eq!(c.args[i - 1], "-DlibraryDirectory=/l");
         assert_eq!(&c.args[i + 1..i + 3], ["--username", "Steve"]);
         assert!(!c.args.iter().any(|a| a.contains("${")));
         assert!(!c.args.contains(&"--width".to_string()));
