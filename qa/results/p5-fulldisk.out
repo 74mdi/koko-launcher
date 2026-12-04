@@ -1,0 +1,3 @@
+rc=1
+offline profile Player: online-mode servers and Realms need a Microsoft account
+error: /tmp/qa-p5full/d/libraries/com/ibm/icu/icu4j/73.2/icu4j-73.2.jar: https://libraries.minecraft.net/com/ibm/icu/icu4j/73.2/icu4j-73.2.jar: io: No space left on device (os error 28)
