@@ -56,8 +56,16 @@ grep -qiE 'Created: |Sound engine|atlas' "$OUT" && STAGE=menu
 ALIVE=no
 grep -q "still running after" "$OUT" && ALIVE=yes
 CRASH=no
-# instance names dedup to smoke-2, smoke-3...: check every instance's crash dir
-if find "$KOKO_DATA_DIR/instances" -path '*/crash-reports/*.txt' -newer "qa/results/.start-$ID" 2>/dev/null | grep -q .; then
+# Only this run's instance counts: parallel lanes share the data dir and their
+# crash reports would poison this result. The launch command line in the log
+# names the instance via -Djava.library.path=.../instances/<name>/.koko/natives.
+INST=$(grep -o 'instances/[^/]*/.koko/natives' "$OUT" 2>/dev/null | head -1 | cut -d/ -f2)
+if [ -n "$INST" ]; then
+  SCAN="$KOKO_DATA_DIR/instances/$INST"
+else
+  SCAN="$KOKO_DATA_DIR/instances"
+fi
+if find "$SCAN" -path '*/crash-reports/*.txt' -newer "qa/results/.start-$ID" 2>/dev/null | grep -q .; then
   CRASH=yes
 fi
 FATAL=no
