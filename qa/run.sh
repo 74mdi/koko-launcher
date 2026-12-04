@@ -15,8 +15,10 @@ OUT="qa/results/$ID.log"
 SECS="${QA_SECS:-60}"
 DISPLAY_NUM=77
 
-if [ ! -e "/tmp/.X${DISPLAY_NUM}-lock" ]; then
-  Xvfb ":$DISPLAY_NUM" -screen 0 1024x768x24 >/dev/null 2>&1 &
+# the lock file outlives a killed Xvfb (process-group cleanup); check liveness
+if ! xdpyinfo -display ":$DISPLAY_NUM" >/dev/null 2>&1; then
+  rm -f "/tmp/.X${DISPLAY_NUM}-lock"
+  setsid nohup Xvfb ":$DISPLAY_NUM" -screen 0 1024x768x24 >/dev/null 2>&1 &
   sleep 2
 fi
 
@@ -54,8 +56,8 @@ grep -qiE 'Created: |Sound engine|atlas' "$OUT" && STAGE=menu
 ALIVE=no
 grep -q "still running after" "$OUT" && ALIVE=yes
 CRASH=no
-CRASHDIR="$KOKO_DATA_DIR/instances/smoke/minecraft/crash-reports"
-if [ -d "$CRASHDIR" ] && find "$CRASHDIR" -newer "qa/results/.start-$ID" -name '*.txt' | grep -q .; then
+# instance names dedup to smoke-2, smoke-3...: check every instance's crash dir
+if find "$KOKO_DATA_DIR/instances" -path '*/crash-reports/*.txt' -newer "qa/results/.start-$ID" 2>/dev/null | grep -q .; then
   CRASH=yes
 fi
 FATAL=no
