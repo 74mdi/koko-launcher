@@ -40,7 +40,8 @@ else
     [ $pass -eq 1 ] && break
   done
   if [ "$OLDRELEASE" = true ]; then sleep 60; else
-    for i in $(seq 1 96); do sleep 5; grep -q 'Time elapsed' "$L" && break; done
+    GENN=96; case "$VER" in 1.[3-6]|1.[3-6].*) GENN=14;; esac
+    for i in $(seq 1 $GENN); do sleep 5; grep -q 'Time elapsed' "$L" && break; done
   fi
 fi
 xdotool search --name 'Minecraft' windowfocus --sync 2>/dev/null; sleep 1
