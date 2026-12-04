@@ -59,3 +59,11 @@
 - Skies: ASM "Insufficient maximum stack size" crash reproduced on confirm run -> KNOWN ISSUE (upstream mod/Java).
 - p5-no-network fail explained: fresh netns has lo DOWN, game's log4j NPEs (JVM limitation); p5net.sh now brings lo up first. p5-spaces fail likely collateral of the OOM storm (JRE works standalone with non-ASCII paths); retry queued in p5queue4.
 - prominence mrpack re-downloaded to /tmp/prom.mrpack (447MB, NOT in git - gitignored); BMC2 mrpacks at /tmp/bmc2v1.mrpack (v1 = what the instance uses) and /tmp/bmc2v3.mrpack.
+
+## 10:17 UTC checkpoint
+- BUG #14 FIXED (d32b870, GATE-OK): under a C/POSIX locale the JVM decodes paths as ASCII (sun.jnu.encoding) and cannot read jars under a non-ASCII install path - reproduced from a plain shell with cwd/cp isolation; LC_ALL/LANG=C.UTF-8 cures it. launcher.rs ensure_utf8_locale() now gives the game child LC_ALL=C.UTF-8 unless a UTF-8 locale is already set (+3 unit tests). p5-spaces-path-launch retry queued in p5queue6 (after p5queue5).
+- p5-no-network-launch: PASS (netns without external connectivity; lo brought up first - the earlier NPE was the game's own log4j with lo down, JVM limitation).
+- OceanBlock: KNOWN ISSUE (environmental): OOM-killed SOLO at 1.78GB anon RSS in mod construction, dmesg-confirmed. Pack loading exceeds the 2GB QA box.
+- No swap possible on the box (swapon EPERM even in userns).
+- Big packs BMC2/prominence also OOM'd solo at 1.6-1.7GB (fresh complete imports, real loading progress). Last attempt each running in p5queue5 with SMOKE_MEM_MB=768 (smoke.rs now honors SMOKE_MEM_MB for instance launches, 9de1b8d); if OOM again -> KNOWN ISSUE (environmental).
+- Chain now: p5queue5 (BMC2@768 -> prominence@768) -> p5queue6 (spaces retry). Phases 7-8 + final report remain.
