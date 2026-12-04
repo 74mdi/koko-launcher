@@ -1,6 +1,6 @@
 # Koko Launcher QA report - overnight run 2026-12-04
 
-Updated 2026-12-04 10:07 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
+Updated 2026-12-04 10:20 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
 
 ## Matrix (latest result per id, 348 version x loader tests)
 
@@ -78,14 +78,35 @@ Status: 1.16.5: 79 pass, 0 skip, 22 open/retry; 1.20.1: 16 pass, 0 skip, 0 open/
 11. FML relaunch libs for MC 1.3.2-1.5.2 (files.minecraftforge.net is gone): seeded from files.multimc.org (fallback files.prismlauncher.org), sha1-pinned to FML's expected values, incl. deobfuscation_data for 1.5.x.
 12. Drop org.ow2.asm:asm-all when a loader ships modern asm:* modules (legacyfabric pre-1.6 Knot duplicate-ASM crash).
 13. verify_file: a stated size no longer rejects a hash-valid download (BMC2 pack index records fileSize one byte off the real jar; sha1+sha512 match). Hash is now the authority whenever present.
+14. Game child gets LC_ALL=C.UTF-8 when no UTF-8 locale is set: under a C/POSIX locale the JVM decodes paths as ASCII (sun.jnu.encoding) and cannot read jars under a non-ASCII install path (reproduced from a plain shell: JNI error + "Error loading java.security file"; cured by C.UTF-8). Found by the spaces+non-ASCII data-dir test.
 
 Reverted: launchwrapper 1.12 swap for 1.7.2 (fixed nothing - the CME is upstream).
+
+## Phase 7 (removal review)
+
+Product diff vs main: 10 files, +1032/-59. The one speculative change of the run (launchwrapper 1.12 swap) was already reverted in-run after live verification showed it fixed nothing. No leftover debug code in the product diff (2 hits are the QA harness's own evidence prints), no new dependencies, and clippy -D warnings keeps dead code out. Nothing else was removable: every other change is a fix with a live-verified failing test behind it.
+
+## Phase 8 (top 10 next)
+
+1. Import rollback/staging: import packs into a staging dir and rename on success, so a failed import can never leave a launchable partial instance (root cause of both dialog hangs this run).
+2. `koko doctor --packs`: verify pack-record completeness (files on disk vs .koko/pack.json) and offer one-command repair re-download.
+3. OOM visibility: detect when the game process was SIGKILLed (dmesg/exit signal) and tell the user "killed by the OS, likely out of memory" instead of a silent exit; suggest lowering/increasing Xmx.
+4. Stuck-boot watchdog: no log lines for N minutes during early boot -> surface "looks stuck" in the console (the pack dialogs hung silently for 25 minutes under QA).
+5. Pack RAM guidance: warn at import when a pack's size suggests >2GB loading footprint; remember actual peak RSS per instance and show it.
+6. Modrinth pack updates in the UI: plan/apply exists in koko-core (modpack.rs); surface "update available" with a one-click path that keeps user changes.
+7. Explicit -Dsun.jnu.encoding/-Dfile.encoding fallback for exotic systems without a C.UTF-8 locale (musl, minimal containers).
+8. Shared-store GC: the download store grew to 12GB in QA with no prune command; add `koko cache prune` with size/age policies.
+9. Shared JRE cache across data dirs: each data dir downloads its own JDK set; dedupe through the shared store like libraries.
+10. CurseForge author-blocked files: preflight the blocked-file count at import and offer a guided manual-download flow (open the page, drop the file, auto-place).
 
 ## Harness fixes
 
 - run.sh: "errors during initial FML setup" is fatal, not alive (was misclassifying broken FML boots; all such rows re-run).
 - pack.sh: reads mc_version from the TOML instance.cfg; smoke matches instance dir name too.
 - mods.sh: per-mod launch logs preserved (were clobbered per instance).
+- p4launch.sh: refuses to launch partial imports (pack-record completeness gate) - the dialog-hang misreads would have been impossible.
+- p5net.sh: brings lo up inside the test network namespace (the game's own log4j NPEs with lo down).
+- smoke.rs: SMOKE_MEM_MB honored for instance launches too; SMOKE_CMD_FILE captures the exact launch command with the token redacted.
 
 ## Correction
 
@@ -93,7 +114,5 @@ An earlier draft of this report said api.modrinth.net was down globally. That wa
 
 ## In flight
 
-- Phase 3 mods lanes (fabric + forge, 1.16.5 first).
-- p5-full-disk, then GUI screens / no-network / spaces-path launch.
-- Pack retries (OceanBlock with a longer cap) and 4 more packs.
-- Phases 6-8 after that.
+- Big packs BMC2 + Prominence II: final solo retries at a real 768MB heap (previous tries OOM'd at 1.6-1.8GB RSS even solo). OOM again = environmental known issue (2GB QA box).
+- p5-spaces-path-launch: retry queued to verify the bug-#14 locale fix end to end.
