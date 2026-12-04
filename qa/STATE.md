@@ -5,6 +5,7 @@
 - Next: when phase1.list exhausts, re-run batch.sh on phase1.list (retries non-passes, max 3),
   then phase1b.list, then phase2-*.list (OLDEST/RECOMMENDED resolution implemented in smoke.rs)
 - Old-era classification: no marker + alive + no crash/fatal => no-marker-alive (screenshot checked non-blank)
-- Modrinth DNS from sandbox flaky at 00:15Z; phase3 mod lists still to build (api.modrinth.net /v2/search)
+- Modrinth: api.modrinth.net is NXDOMAIN globally since ~00:15Z (confirmed via Cloudflare+Google DoH; modrinth.net itself resolves) - a Modrinth-side incident, not the sandbox. Phases needing Modrinth (3 mods, part of 4 modpacks) wait; Technic/CurseForge modpack tests unaffected. Re-check each wake.
+- Harness: early-stop 10s after menu marker (log line 'game still alive'), 180s marker cap, 75s pre-1.13 cap, crash scan scoped to own instance (atomic replaces)
 - Data dir /tmp/qa-data, Xvfb :77 managed by run.sh
 - Commit gate: fmt, clippy -D warnings --locked, tests, gen.py --check

@@ -30,7 +30,7 @@ Updated: 2026-12-04 00:17 UTC (rewritten every ~30 min)
 ## Known issues / notes
 
 - MC 1.0-1.2.1 era: process alive, no menu marker in log, screenshot blank under Xvfb; old-era resource URLs 404 (Mojang removed them). Classified no-marker-alive, menu unverified - environment limitation, not proven launcher bug.
-- Modrinth API (api.modrinth.net) DNS unreachable from the sandbox at 00:15Z; Phase 3 mod lists deferred until it resolves. Mojang/GitHub reachable.
+- Modrinth incident: api.modrinth.net returns NXDOMAIN worldwide since ~00:15Z Dec 4 (verified via 1.1.1.1 and dns.google; apex modrinth.net resolves fine). Not a sandbox or launcher problem - every launcher is affected right now. Phase 3 (mods) and Modrinth modpack tests wait for DNS to return; re-checked every wake. Technic + CurseForge paths unaffected.
 - Transient io panic during 1.16.5 prepare (once, not reproduced) - OBS-1, watching.
 
 ## Untested so far
