@@ -44,7 +44,7 @@ else
 fi
 xdotool search --name 'Minecraft' windowfocus --sync 2>/dev/null; sleep 1
 cl 512 297; sleep 2
-xdotool mousemove_relative -- -450 -70; sleep 3
+if [ "$OLDRELEASE" = true ]; then xdotool mousemove_relative -- -450 90; else xdotool mousemove_relative -- -450 -70; fi; sleep 3
 if [ "$OLD" = true ]; then pass=1; fi
 if [ "${pass:-0}" -eq 1 ]; then
   scrot -o $OUT/$ID-world.png; RES=pass; WPNG=\"$ID-world.png\"
