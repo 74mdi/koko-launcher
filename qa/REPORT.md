@@ -23,6 +23,8 @@ Updated: 2026-12-04 01:23 UTC (rewritten every ~30 min)
 
 - **98e63cc (confirmed launcher bug, fixed, validated)**: merging a loader profile over vanilla dropped the natives-carrying duplicate library entries (Mojang's own 1.14 JSON lists each lwjgl lib twice). Empty natives dir => `UnsatisfiedLinkError: Failed to locate library: liblwjgl.so` on LWJGL3 loader installs of affected versions. Same symptom family as the user's crash tonight. Fix: dedup only against the loader's own libraries; regression test added. Validated live: 1.14/1.14.1/1.14.2/1.15 fabric all pass after the fix (crashed before).
 
+- **883864a (confirmed launcher bug, fixed)**: duplicate download jobs with the same destination raced on the shared .part file; the losing rename errored the whole install ("io: No such file or directory" during prepare). Root cause of the transient flaky launch failures (1.13, 1.16.5). Version JSONs 1.13-1.16 legitimately list each lwjgl jar twice. Downloader now dedups by destination; regression test added.
+
 ## Findings (not bugs)
 
 - The CLI has NO --json output mode at all (the spec assumed one). Every command's --help works; nothing to validate. Decision needed only if machine-readable output is a goal.
@@ -39,7 +41,7 @@ Updated: 2026-12-04 01:23 UTC (rewritten every ~30 min)
 
 - MC 1.0-1.6 era: process alive, no menu marker (those versions never print one), screenshot blank under Xvfb; old resource URLs 404 (Mojang removed them). Classified no-marker-alive, menu unverified - environment limitation, not a launcher bug.
 - Modrinth incident: api.modrinth.net NXDOMAIN worldwide since ~00:15Z Dec 4 (verified via 1.1.1.1 + dns.google; apex resolves). Every launcher affected. Phase 3 + Modrinth modpack rows wait; re-checked every wake. CurseForge + FTB unaffected.
-- OBS-1: one transient io panic during a 1.16.5 prepare (not reproduced; the log was rotated). Watching.
+- OBS-1: SOLVED - see 883864a above.
 
 ## Untested so far
 - Phases 3, 4 (harness ready), 5 GUI screens / interrupted downloads / full disk / paths, 6-8.
