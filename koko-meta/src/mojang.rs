@@ -376,8 +376,23 @@ impl VersionJson {
             .filter(|l| l.downloads.is_some() || l.url.is_some())
             .map(|l| ga(&l.name))
             .collect();
-        let mut libs = self.libraries;
+        // asm-all is the monolith bundle of the asm:* modules; when the
+        // loader ships the modern modules, the parent's old asm-all puts the
+        // same classes on the classpath twice and Fabric's Knot refuses to
+        // start ("duplicate ASM classes found on classpath").
+        let loader_has_asm_modules = self
+            .libraries
+            .iter()
+            .any(|l| ga(&l.name) == "org.ow2.asm:asm:");
+        let mut libs: Vec<Library> = self
+            .libraries
+            .into_iter()
+            .filter(|l| !loader_has_asm_modules || ga(&l.name) != "org.ow2.asm:asm-all:")
+            .collect();
         for l in parent.libraries {
+            if loader_has_asm_modules && ga(&l.name) == "org.ow2.asm:asm-all:" {
+                continue;
+            }
             if !loader_keys.iter().any(|k| *k == ga(&l.name))
                 || !usable_keys.iter().any(|k| *k == ga(&l.name))
             {
@@ -580,6 +595,34 @@ mod tests {
         assert_eq!(m.libraries[0].name, "net.fabricmc:fabric-loader:0.16.9");
         assert!(m.asset_index.is_some());
         assert_eq!(m.required_java(), 21);
+    }
+
+    #[test]
+    fn merge_drops_parent_asm_all_when_loader_ships_asm_modules() {
+        let parent: VersionJson = serde_json::from_str(
+            r#"{"id":"1.3.1",
+                "libraries":[{"name":"org.ow2.asm:asm-all:4.1","url":"https://libraries.minecraft.net/"}]}"#,
+        )
+        .unwrap();
+        let child: VersionJson = serde_json::from_str(
+            r#"{"id":"fabric-loader-0.20.1-1.3.1",
+                "libraries":[
+                  {"name":"org.ow2.asm:asm:9.10.1","url":"https://maven.fabricmc.net/"},
+                  {"name":"org.ow2.asm:asm-all:4.1","url":"https://maven.fabricmc.net/"}]}"#,
+        )
+        .unwrap();
+        let m = child.merged_over(parent);
+        // asm-all duplicates the modern asm:* modules' classes; Fabric's
+        // Knot refuses to start with both on the classpath. Verified live:
+        // legacyfabric 1.3.1 + loader 0.20.1 boots without it.
+        assert!(!m
+            .libraries
+            .iter()
+            .any(|l| l.name.starts_with("org.ow2.asm:asm-all:")));
+        assert!(m
+            .libraries
+            .iter()
+            .any(|l| l.name == "org.ow2.asm:asm:9.10.1"));
     }
 }
 
