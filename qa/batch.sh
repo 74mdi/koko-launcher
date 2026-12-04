@@ -8,7 +8,15 @@ while IFS= read -r line; do
   [ -z "$line" ] && continue
   set -- $line
   ID="$1-${2:-vanilla}${3:+-$3}"
-  grep -q "\"id\": \"$ID\"" qa/results/launch.jsonl 2>/dev/null && continue
+  # resume = skip passes only; failures retry, but at most 3 attempts (SPEC)
+  if [ -f qa/results/launch.jsonl ]; then
+    grep "\"id\": \"$ID\"" qa/results/launch.jsonl | grep -q '\"result\": \"pass\"' && continue
+    ATTEMPTS=$(grep -c "\"id\": \"$ID\"" qa/results/launch.jsonl)
+    if [ "$ATTEMPTS" -ge 3 ]; then
+      echo "$ID: KNOWN ISSUE after $ATTEMPTS attempts" >> qa/results/batch.log
+      continue
+    fi
+  fi
   sh qa/run.sh "$@" >> qa/results/batch.log 2>&1
 done < "$LIST"
 echo "BATCH_DONE $LIST" >> qa/results/batch.log
