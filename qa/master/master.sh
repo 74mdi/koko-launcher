@@ -45,7 +45,8 @@ else
 fi
 xdotool search --name 'Minecraft' windowfocus --sync 2>/dev/null; sleep 1
 cl 512 297; sleep 2
-if [ "$OLDRELEASE" = true ]; then xdotool mousemove_relative -- -450 90; else xdotool mousemove_relative -- -450 -70; fi; sleep 3
+LEGACY=false; case "$VER" in 1.[3-9]|1.[3-9].*|1.1[0-2]|1.1[0-2].*) LEGACY=true;; esac
+if [ "$OLDRELEASE" = true ]; then xdotool mousemove_relative -- -450 90; elif [ "$LEGACY" = true ]; then xdotool mousemove_relative -- -450 70; else xdotool mousemove_relative -- -450 -70; fi; sleep 3
 if [ "$OLD" = true ]; then pass=1; fi
 WT=$(xdotool search --name Minecraft getwindowname %@ 2>/dev/null | tr "\n" "|"); JV=$(pgrep -af "[L]aunch|[n]et.minecraft" | grep -o "versions/[^/]*/[^ ]*.jar" | head -1); NJ=$(pgrep -fc "[L]aunch|[n]et.minecraft")
 CR=$(find $P/qa-data/instances/smoke $HOME/.minecraft -name "crash-*.txt" -newer "$L" 2>/dev/null | head -1); CRASHED=0; if [ -n "$CR" ]; then CRASHED=1; cp "$CR" $OUT/$ID-crash.txt; pass=0; fi
