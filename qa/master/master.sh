@@ -16,8 +16,8 @@ OLDRELEASE=false; case "$VER" in 1.0|1.1|1.2|1.2.1|1.2.2|1.2.3|1.2.4|1.2.5) OLDR
 rm -rf $P/qa-data/instances/$INST
 [ "$OLD" = true ] || [ "$OLDRELEASE" = true ] && rm -rf $HOME/.minecraft/saves
 L=$OUT/$ID.log; rm -f "$L"
-SMOKE_LOADER="" SMOKE_MC="$VER" SMOKE_SECS=1500 SMOKE_MODE=batch timeout -s INT -k 20 90 $TARGET >$OUT/launch-$ID.json 2>/dev/null
-nohup env SMOKE_LOADER=$LOADER SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET >"$L" 2>&1 &
+SMOKE_MC="$VER" SMOKE_SECS=1500 SMOKE_MODE=batch timeout -s INT -k 20 90 $TARGET >$OUT/launch-$ID.json 2>/dev/null
+if [ "$LOADER" = vanilla ]; then nohup env SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET >"$L" 2>&1 & else nohup env SMOKE_LOADER=$LOADER SMOKE_MC="$VER" SMOKE_SECS=1500 $TARGET >"$L" 2>&1 & fi
 SPID=$!
 cl(){ xdotool mousemove $1 $2; sleep 0.5; xdotool mousedown 1; sleep 0.4; xdotool mouseup 1; sleep 1; }
 found(){ grep -qE 'Created:|Sound engine|atlas|Stopping!|Stopping worker' "$L" || { grep -q 'LWJGL' "$L" && [ $(( $(date +%s) - $(stat -c %Y "$L") )) -gt 25 ]; }; }
