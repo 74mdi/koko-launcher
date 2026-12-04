@@ -67,3 +67,9 @@
 - No swap possible on the box (swapon EPERM even in userns).
 - Big packs BMC2/prominence also OOM'd solo at 1.6-1.7GB (fresh complete imports, real loading progress). Last attempt each running in p5queue5 with SMOKE_MEM_MB=768 (smoke.rs now honors SMOKE_MEM_MB for instance launches, 9de1b8d); if OOM again -> KNOWN ISSUE (environmental).
 - Chain now: p5queue5 (BMC2@768 -> prominence@768) -> p5queue6 (spaces retry). Phases 7-8 + final report remain.
+
+## 10:27Z master test + instabox
+- instabox = user's instabox.sh VM: ssh -p 2222 ibssh_rtf7tna2miqlmlcugcihbaid4m@ssh.instabox.sh (no key; token is the username). Debian 13, 4 cores, 8GB RAM (5.8 avail), 14G free / + 7G /data. Has java21, Xvfb, xdotool, scrot, git, cargo, sudo. Wakes from cooldown on ssh.
+- Setup running ON INSTABOX in background: /data/home/klsetup.sh -> klsetup.log (apt deps, clone overnight branch to /data/home/kl, cargo build --example smoke with CARGO_TARGET_DIR=/data/home/kl-target, prints KLSETUP-DONE). Next wake: check klsetup.log; if built, write qa/master.sh (per version: run.sh launch -> scrot menu -> xdotool world-create click sequence -> wait spawn-area -> scrot in-world -> kill -> png per version) and run the version list on instabox (KOKO_DATA_DIR=/data/home/qa-data). Per-era click scripts needed (alpha/beta slot UI vs modern Singleplayer->Create New World). Fabric: first supported (1.14-era) to latest.
+- BMC2 fresh-import at REAL 768MB heap: OOM-killed again (1.6GB anon RSS, dmesg 10:25Z) during resource reload -> KNOWN ISSUE (environmental, 2GB box). Re-run BMC2/oceanblock/prominence on instabox 8GB later to convert to real results.
+- p5queue7 still running: prominence @768 real (started 10:25:22), then p5spaces retry. Watch batch.log for "p5queue7: done".
