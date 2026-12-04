@@ -117,3 +117,7 @@ An earlier draft of this report said api.modrinth.net was down globally. That wa
 - Master test (user request): every supported version alpha-to-newest + Fabric first-to-latest, launched through koko on the instabox 8GB VM, main-menu + in-world screenshots per version. Harness armed; build in progress.
 - Instabox reruns of BMC2, OceanBlock, Prominence II to arbitrate the environmental OOMs (and prominence's create_questing crash) on a box with real headroom.
 - All overnight phases 0-5 complete; phases 7/8 drafted. Final report after the instabox arbitrations.
+
+## Master test (user-requested, instabox)
+
+Per version, on the 8GB instabox VM through the real koko pipeline (offline account, Xvfb, software GL): launch, main-menu screenshot, scripted world creation via xdotool clicks, wait for spawn chunk generation, in-world screenshot. Harness qa/master/master.sh (validated unattended on 1.16.5); batch of 112 vanilla (alpha a1.0.4 to newest) + 48 fabric (1.14 to latest) running. Results land in qa/master/results.jsonl (synced from instabox /data/home/mt/out/master.jsonl); screenshots are streamed to the user via the parent as batches complete, not committed to the repo.
