@@ -101,6 +101,38 @@ pub fn installer_url(kind: LoaderKind, mc: &str, version: &str) -> String {
     }
 }
 
+const FORGE_MAVEN_METADATA: &str =
+    "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
+
+/// The exact maven coordinate for `<mc>-<version>`, allowing an era suffix
+/// (1.7.2-10.12.2.1161-mc172, 1.10-12.18.0.2000-1.10.0).
+pub fn maven_version_in(metadata: &str, mc: &str, version: &str) -> Option<String> {
+    let base = format!("{mc}-{version}");
+    let mut prefixed = None;
+    for line in metadata.lines() {
+        let Some(v) = line
+            .trim()
+            .strip_prefix("<version>")
+            .and_then(|l| l.strip_suffix("</version>"))
+        else {
+            continue;
+        };
+        if v == base {
+            return None; // the plain coordinate exists, no lookup was needed
+        }
+        if prefixed.is_none() && v.starts_with(&format!("{base}-")) {
+            prefixed = Some(v.to_string());
+        }
+    }
+    prefixed
+}
+
+async fn resolve_maven_version(dl: &Downloader, mc: &str, version: &str) -> Option<String> {
+    let text = dl.get_text(FORGE_MAVEN_METADATA).await.ok()?;
+    maven_version_in(&text, mc, version)
+        .map(|v| v.strip_prefix(&format!("{mc}-")).unwrap_or(&v).to_string())
+}
+
 /// Old Forge builds (1.7.x to 1.10) were published with the Minecraft version added again at the
 /// end of the version, e.g. `1.7.10-10.13.4.1614-1.7.10`. Newest-style URL first, old style second.
 pub fn installer_url_candidates(kind: LoaderKind, mc: &str, version: &str) -> Vec<String> {
@@ -159,6 +191,20 @@ pub async fn ensure_installed(
                 break;
             }
             Err(e) => last_err = Some(e),
+        }
+    }
+    if last_err.is_some() {
+        // Era-specific maven coordinates (1.7.2 -> -mc172, 1.10 -> -1.10.0):
+        // resolve the real version string from the forge maven metadata.
+        if let Some(v) = resolve_maven_version(dl, mc, version).await {
+            let url = installer_url(kind, mc, &v);
+            jar = layout
+                .cache()
+                .join("installers")
+                .join(url.rsplit('/').next().unwrap_or("installer.jar"));
+            if dl.run(vec![Job::new(&url, &jar)], None).await.is_ok() {
+                last_err = None;
+            }
         }
     }
     if let Some(e) = last_err {
@@ -402,5 +448,29 @@ mod tests {
         );
         assert!(installer_url(LoaderKind::Neoforge, "1.21.4", "21.4.157")
             .ends_with("/21.4.157/neoforge-21.4.157-installer.jar"));
+    }
+}
+
+#[cfg(test)]
+mod maven_version_tests {
+    #[test]
+    fn era_suffixed_coordinates_resolve() {
+        let meta = "<metadata><versioning><versions>
+<version>1.7.2-10.12.2.1147</version>
+<version>1.7.2-10.12.2.1161-mc172</version>
+<version>1.10-12.18.0.2000-1.10.0</version>
+<version>1.21.1-52.1.20</version>
+</versions></versioning></metadata>";
+        assert_eq!(
+            super::maven_version_in(meta, "1.7.2", "10.12.2.1161"),
+            Some("1.7.2-10.12.2.1161-mc172".to_string())
+        );
+        assert_eq!(
+            super::maven_version_in(meta, "1.10", "12.18.0.2000"),
+            Some("1.10-12.18.0.2000-1.10.0".to_string())
+        );
+        // The plain coordinate exists: no suffixed lookup wanted.
+        assert_eq!(super::maven_version_in(meta, "1.21.1", "52.1.20"), None);
+        assert_eq!(super::maven_version_in(meta, "1.7.2", "10.12.2.9999"), None);
     }
 }
