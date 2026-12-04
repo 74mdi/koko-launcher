@@ -253,6 +253,16 @@ pub async fn prepare(
         extra_jvm.push("-Dfml.ignoreInvalidMinecraftCertificates=true".into());
     }
 
+    // Pre-1.6 Minecraft ignores --gameDir: its game dir comes from this
+    // legacy system property. Without it every old instance shares
+    // ~/.minecraft, and FML's relaunch lib dir lands there too.
+    if pre_1_6(&cfg.mc_version) {
+        extra_jvm.push(format!(
+            "-Dminecraft.applet.TargetDirectory={}",
+            inst.game_dir().display()
+        ));
+    }
+
     // Jar-mod-era FML (MC 1.4.4-1.5.2) bootstraps its relaunch libraries
     // from a dead host and then hangs; seed them from a mirror instead.
     if cfg.loader.kind == crate::LoaderKind::Forge {
@@ -370,24 +380,40 @@ mod tests {
 }
 
 /// True for Minecraft versions before 1.7 (1.6.x, 1.5.x, alpha/beta).
-fn pre_1_7(mc: &str) -> bool {
+fn era_minor(mc: &str) -> Option<u32> {
     let mut it = mc.split('.');
+    let major = it.next()?.parse::<u32>().ok()?;
+    let minor = it.next()?.parse::<u32>().ok()?;
+    (major == 1).then_some(minor)
+}
+
+fn pre_1_7(mc: &str) -> bool {
     // alpha/beta ids (a1.0.4, b1.7.3) do not parse and are all pre-1.7
-    let Some(major) = it.next().and_then(|p| p.parse::<u32>().ok()) else {
-        return true;
-    };
-    let minor: u32 = match it.next() {
-        Some(p) => match p.parse() {
-            Ok(n) => n,
-            Err(_) => return true,
-        },
-        None => return false,
-    };
-    major == 1 && minor < 7
+    match era_minor(mc) {
+        Some(minor) => minor < 7,
+        None => !mc.starts_with("26"),
+    }
+}
+
+fn pre_1_6(mc: &str) -> bool {
+    match era_minor(mc) {
+        Some(minor) => minor < 6,
+        None => !mc.starts_with("26"),
+    }
 }
 
 #[cfg(test)]
 mod pre_1_7_tests {
+    #[test]
+    fn pre_1_6_detection() {
+        assert!(super::pre_1_6("1.5.2"));
+        assert!(super::pre_1_6("1.4.7"));
+        assert!(super::pre_1_6("b1.7.3"));
+        assert!(!super::pre_1_6("1.6.4"));
+        assert!(!super::pre_1_6("1.20.1"));
+        assert!(!super::pre_1_6("26.1"));
+    }
+
     #[test]
     fn era_detection() {
         assert!(super::pre_1_7("1.6.4"));

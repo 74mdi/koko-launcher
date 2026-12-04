@@ -727,12 +727,23 @@ pub async fn ensure_fml_libs(dl: &Downloader, game_dir: &Path, mc: &str) -> Resu
     };
     let dir = game_dir.join("lib");
     std::fs::create_dir_all(&dir)?;
-    for (name, sha1) in libs {
-        let dest = dir.join(name);
+    // FML 7.7+ (forge for 1.5.x) also downloads the deobfuscation data for
+    // its MC version; same dead host, same treatment.
+    let deobf_sha1 = match mc {
+        "1.5.1" => Some("22e221a0d89516c1f721d6cab056a7e37471d0a6"),
+        "1.5.2" => Some("446e55cd986582c70fcf12cb27bc00114c5adfd9"),
+        _ => None,
+    };
+    let deobf: Vec<(String, &str)> = deobf_sha1
+        .map(|h| (format!("deobfuscation_data_{mc}.zip"), h))
+        .into_iter()
+        .collect();
+    for (name, sha1) in libs.iter().map(|(n, h)| (n.to_string(), *h)).chain(deobf) {
+        let dest = dir.join(&name);
         let mut got = false;
         let mut last = None;
         for base in FML_LIB_MIRRORS {
-            let job = Job::new(format!("{base}/{name}"), &dest).sha1(*sha1);
+            let job = Job::new(format!("{base}/{name}"), &dest).sha1(sha1);
             match dl.run(vec![job], None).await {
                 Ok(_) => {
                     got = true;
