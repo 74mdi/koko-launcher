@@ -129,6 +129,7 @@ elif [ "$METHOD" = auto ]; then
   elif [ "$FAMILY" = debian ] && have apt-get && can_root; then METHOD=deb
   elif [ "$FAMILY" = fedora ] && { have dnf || have yum; } && can_root; then METHOD=rpm
   elif [ "$FAMILY" = suse ] && have zypper && can_root; then METHOD=rpm
+  elif [ -z "$FAMILY" ] && [ "$OS" = Linux ] && [ "$ARCH" = x86_64 -o "$ARCH" = aarch64 ]; then METHOD=appimage   # distro not recognized: AppImage runs anywhere
   else METHOD=tarball
   fi
 fi
@@ -185,7 +186,7 @@ if [ "$DRY" = 1 ]; then
     deb) printf 'install:  apt-get install ./%s (as root)\n' "$FILE" ;;
     rpm) printf 'install:  dnf/zypper install ./%s (as root)\n' "$FILE" ;;
     tarball) printf 'install:  unpack to %s/opt/koko-launcher, link koko and koko-launcher into %s/bin\n' "$PREFIX" "$PREFIX" ;;
-    appimage) printf 'install:  %s/bin/koko-launcher (AppImage, needs FUSE 2)\n' "$PREFIX" ;;
+    appimage) printf 'install:  %s/bin/koko-launcher (AppImage, needs FUSE 2 or it runs extracted), plus an app-launcher entry and icon in ~/.local/share\n' "$PREFIX" ;;
     flatpak) printf 'install:  flatpak install --user (adds the Flathub remote for the runtime)\n' ;;
     dmg) printf 'install:  copy Koko Launcher.app to ~/Applications\n' ;;
   esac
@@ -259,6 +260,22 @@ run_logged() { # run_logged DESC cmd... ; keeps the one line, shows the log only
   fi
 }
 
+# Per-user app-launcher entry (menu icon) for installs that no package manager owns.
+add_launcher() {
+  [ "${KOKO_NO_DESKTOP:-0}" = 1 ] && return 0
+  dd="${XDG_DATA_HOME:-$HOME/.local/share}"
+  mkdir -p "$dd/applications" "$dd/icons/hicolor/256x256/apps" 2>/dev/null || return 0
+  icon=koko-launcher
+  if [ -f "$TMP/icon.png" ]; then cp "$TMP/icon.png" "$dd/icons/hicolor/256x256/apps/dev.koko.KokoLauncher.png"; icon=dev.koko.KokoLauncher; fi
+  {
+    printf '[Desktop Entry]\nType=Application\nName=Koko Launcher\nGenericName=Minecraft Launcher\n'
+    printf 'Comment=Minimal Minecraft launcher\nExec=%s %%u\nIcon=%s\nTerminal=false\n' "$1" "$icon"
+    printf 'Categories=Game;\nKeywords=minecraft;launcher;mods;fabric;forge;\nMimeType=x-scheme-handler/koko;\n'
+  } > "$dd/applications/dev.koko.KokoLauncher.desktop"
+  have update-desktop-database && update-desktop-database "$dd/applications" >/dev/null 2>&1 || true
+  have gtk-update-icon-cache && gtk-update-icon-cache -q -t "$dd/icons/hicolor" >/dev/null 2>&1 || true
+  LAUNCHER="$dd/applications/dev.koko.KokoLauncher.desktop"
+}
 case "$METHOD" in
   deb)
     cp "$TMP/$FILE" "$TMP/pkg.deb" ; chmod 644 "$TMP/pkg.deb"
@@ -278,9 +295,17 @@ case "$METHOD" in
     [ -x "$dest.new/koko" ] || die "the tarball has no koko binary"
     rm -rf "$dest"; mv "$dest.new" "$dest"
     ln -sf "$dest/koko" "$PREFIX/bin/koko"; ln -sf "$dest/koko-launcher" "$PREFIX/bin/koko-launcher"
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/$TAG/packaging/icons/koko-launcher-256.png" -o "$TMP/icon.png" 2>/dev/null || rm -f "$TMP/icon.png"
+    add_launcher "$PREFIX/bin/koko-launcher"
     WHERE="$PREFIX/bin" ;;
   appimage)
     mkdir -p "$PREFIX/bin"; install -m 755 "$TMP/$FILE" "$PREFIX/bin/koko-launcher"
+    # the icon comes out of the AppImage itself (extracting needs no FUSE)
+    ( cd "$TMP" && "$PREFIX/bin/koko-launcher" --appimage-extract dev.koko.KokoLauncher.png >/dev/null 2>&1 ) || true
+    [ -f "$TMP/squashfs-root/dev.koko.KokoLauncher.png" ] && cp "$TMP/squashfs-root/dev.koko.KokoLauncher.png" "$TMP/icon.png"
+    EXECPFX=""
+    if ! { have ldconfig && ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; }; then EXECPFX="env APPIMAGE_EXTRACT_AND_RUN=1 "; fi
+    add_launcher "$EXECPFX$PREFIX/bin/koko-launcher"
     WHERE="$PREFIX/bin" ;;
   flatpak)
     have flatpak || die "flatpak is not installed" "Install flatpak first, or use --method tarball."
@@ -307,6 +332,7 @@ esac
 case "$METHOD" in
   dmg) printf 'Open Koko Launcher from ~/Applications. The build is not notarized, so macOS may ask you to allow it.\n' >&2 ;;
   flatpak) printf 'Run: flatpak run dev.koko.KokoLauncher\n' >&2 ;;
-  *) printf 'Run: koko-launcher (window) or koko --help (CLI)\n' >&2 ;;
+  *) printf 'Run: koko-launcher (window) or koko --help (CLI)\n' >&2
+     [ -n "${LAUNCHER:-}" ] && printf 'Added "Koko Launcher" to your app launcher (%s).\n' "$LAUNCHER" >&2 ;;
 esac
 exit 0

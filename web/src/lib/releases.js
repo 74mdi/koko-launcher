@@ -115,5 +115,6 @@ export function installPlan(assets, os, distro = null, arm = false) {
   if (os === 'macos') return { cmd: INSTALL_SH, asset: assets.find((a) => a.kind === 'dmg') ?? null, how: 'copies the app to ~/Applications' };
   if (distro === 'debian') return { cmd: INSTALL_SH, asset: find('deb'), how: 'installs with apt (uses sudo)' };
   if (distro === 'fedora') return { cmd: INSTALL_SH, asset: find('rpm'), how: 'installs with dnf or zypper (uses sudo)' };
-  return { cmd: INSTALL_SH, asset: find('tarball'), how: 'unpacks to ~/.local, no root needed (the script uses a .deb or .rpm instead when it finds apt, dnf or zypper)' };
+  if (distro === 'arch') return { cmd: INSTALL_SH, asset: find('tarball'), how: 'unpacks to ~/.local, no root needed' };
+  return { cmd: INSTALL_SH, asset: find('appimage'), how: 'saves it to ~/.local/bin and adds Koko Launcher to your app launcher with its icon (no root). If the script finds apt, dnf or zypper it uses the .deb or .rpm instead' };
 }

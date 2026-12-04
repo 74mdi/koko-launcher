@@ -131,6 +131,12 @@
       <button class:on={osNow === id} onclick={() => (cmdOs = id)}>{label}</button>
     {/each}
   </p>
+  {#if osNow === 'linux'}
+    <p class="dim">
+      Auto-detected distro: <strong>{(chosen && chosen !== 'other' ? DISTRO_LABEL[chosen] : chosen ? null : distro && DISTRO_LABEL[distro]) ?? 'not recognized'}</strong>.
+      The script re-checks your real distro when it runs. If it does not recognize it, it installs the AppImage and adds Koko Launcher to your app launcher with its icon.
+    </p>
+  {/if}
   <div class="cmdwrap">
     <pre class="cmd">{plan.cmd}</pre>
     <button class="copytxt" class:done={copiedCmd} onclick={copyCmd} aria-label={copiedCmd ? 'Copied' : 'Copy command'}>

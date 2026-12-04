@@ -34,7 +34,9 @@ for d in ubuntu debian linuxmint; do expect "$d x86_64 -> deb" 'method:   deb' "
 expect "ubuntu aarch64 -> arm64 deb" 'koko-launcher_9.9.9_arm64.deb' "$(dry ubuntu aarch64)"
 for d in fedora rocky opensuse; do expect "$d -> rpm" 'method:   rpm' "$(dry $d x86_64)"; done
 expect "fedora aarch64 -> aarch64 rpm" '9.9.9-1.aarch64.rpm' "$(dry fedora aarch64)"
-for d in arch manjaro nixos; do expect "$d -> tarball" 'method:   tarball' "$(dry $d x86_64)"; done
+for d in arch manjaro; do expect "$d -> tarball" 'method:   tarball' "$(dry $d x86_64)"; done
+osr void 'ID=void'
+for d in nixos void; do expect "$d (unrecognized) -> AppImage + launcher entry" 'method:   appimage' "$(dry $d x86_64)"; done
 expect "arch family detected" 'family=arch' "$(dry manjaro x86_64)"
 out=$(KOKO_OS_RELEASE="$T/osr-fedora" KOKO_UNAME_S=Linux KOKO_UNAME_M=armv7l sh "$INST" --dry-run --version 9.9.9 2>&1)
 expect "unsupported cpu is refused" 'unsupported CPU' "$out"
