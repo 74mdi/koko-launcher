@@ -13,7 +13,7 @@ ID="${V}-${LOADER}${LVER:+-$LVER}"
 export KOKO_DATA_DIR="${KOKO_DATA_DIR:-/tmp/qa-data}"
 OUT="qa/results/$ID.log"
 SECS="${QA_SECS:-60}"
-DISPLAY_NUM=77
+DISPLAY_NUM=${QA_DISPLAY:-77}
 
 # the lock file outlives a killed Xvfb (process-group cleanup); check liveness
 if ! xdpyinfo -display ":$DISPLAY_NUM" >/dev/null 2>&1; then
