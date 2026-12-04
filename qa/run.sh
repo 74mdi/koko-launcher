@@ -116,7 +116,7 @@ import json, sys
  java, javap, marker_at, dur, cache, note) = sys.argv[1:17]
 print(json.dumps({
   "id": id, "mc": v, "loader": loader,
-  "loader_version": lver or loaderv or None,
+  "loader_version": loaderv or lver or None,
   "result": result, "stage": stage, "alive": alive, "crash_report": crash,
   "fatal": fatal, "java": java or None, "java_path": javap or None,
   "marker_secs": int(marker_at) if marker_at else None,
