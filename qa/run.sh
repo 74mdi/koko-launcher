@@ -51,7 +51,8 @@ while kill -0 $PID 2>/dev/null; do
   # outer cap (SECS, now 180) only bounds how long we wait for the marker.
   if [ -n "$MARKER_AT" ] && [ $(( $(date +%s) - START )) -ge $(( MARKER_AT + 10 )) ]; then
     # timeout puts itself and the managed tree in a process group led by $PID.
-    kill -TERM -- -"$PID" 2>/dev/null
+    # (dash's kill builtin chokes on the `--` separator - do not re-add it.)
+    kill -TERM -"$PID" 2>/dev/null
     echo "run.sh: marker reached, game still alive ${MARKER_AT}s in plus 10s grace, stopping" >> "$OUT"
     break
   fi
