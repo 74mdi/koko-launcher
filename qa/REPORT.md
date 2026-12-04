@@ -1,6 +1,6 @@
 # Koko Launcher QA report - overnight run 2026-12-04
 
-Updated 2026-12-04 06:40 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
+Updated 2026-12-04 07:42 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
 
 ## Matrix (latest result per id, 348 version x loader tests)
 
@@ -26,7 +26,9 @@ pass = menu marker + alive. no-marker-alive = pre-1.13 era (no menu marker exist
 
 ## Phase 3 (top mods on real versions) - running
 
-Per MC version (1.16.5, 1.20.1, 1.21.1) x loader (fabric, forge): install each of the top 30 Modrinth mods into a real instance and launch. Rows p3-<mc>-<loader>-<slug>-install / -launch. 1.16.5 in progress on both lanes; per-mod launch logs kept at qa/results/p3-launch-<instance>-<slug>.log.
+Per MC version (1.16.5, 1.20.1, 1.21.1) x loader (fabric, forge): install each of the top 30 Modrinth mods into a real accumulating instance and launch. Rows p3-<mc>-<loader>-<slug>-install / -launch; per-mod launch logs qa/results/p3-launch-<instance>-<slug>.log.
+
+Status: 1.16.5: 79 pass, 0 skip, 22 open/retry; 1.20.1: 16 pass, 0 skip, 0 open/retry. Install "skip" rows mean the mod has no build for that MC version upstream (koko's not-found is the correct answer). Slow modded boots under software GL needed a 420s launch cap; attempts count only completed tests, sandbox kills do not burn retries.
 
 ## Phase 4 (modpacks)
 
@@ -34,6 +36,9 @@ Per MC version (1.16.5, 1.20.1, 1.21.1) x loader (fabric, forge): install each o
 - Prism zip fixture (1.20.1): imported and launched, pass.
 - FTB OceanBlock (1.16.5): import pass; launch hit the 300s harness cap while still loading (large pack, software GL); retry queued with a longer cap.
 - Both CurseForge zips: import fails because the pack authors disabled third-party downloads (upstream policy, not a koko bug).
+- Fabulously Optimized (mrpack, MC 26.x): import pass.
+- Better MC Fabric BMC2 (mrpack, 1.20.1): import pass - exposed and proved koko bug #13 (see below).
+- ftb:4 imported as ftb-presents-stoneblock-2-2; ftb:103 imported as ftb-skies. Launches queued for a free game-test slot.
 - ftb:35 (Revelation): import hit flaky forgecdn 403/404 on one jar; retried by the lane.
 - More packs queued (top Modrinth mrpacks + FTB popular 4 and 103) to reach the spec's 10.
 
@@ -66,6 +71,7 @@ Per MC version (1.16.5, 1.20.1, 1.21.1) x loader (fabric, forge): install each o
 10. Pre-1.6 instance isolation: Minecraft before 1.6 ignores --gameDir; koko now sets -Dminecraft.applet.TargetDirectory. Previously every pre-1.6 instance shared ~/.minecraft.
 11. FML relaunch libs for MC 1.3.2-1.5.2 (files.minecraftforge.net is gone): seeded from files.multimc.org (fallback files.prismlauncher.org), sha1-pinned to FML's expected values, incl. deobfuscation_data for 1.5.x.
 12. Drop org.ow2.asm:asm-all when a loader ships modern asm:* modules (legacyfabric pre-1.6 Knot duplicate-ASM crash).
+13. verify_file: a stated size no longer rejects a hash-valid download (BMC2 pack index records fileSize one byte off the real jar; sha1+sha512 match). Hash is now the authority whenever present.
 
 Reverted: launchwrapper 1.12 swap for 1.7.2 (fixed nothing - the CME is upstream).
 
