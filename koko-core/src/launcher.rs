@@ -336,6 +336,7 @@ pub async fn prepare(
     let mut env: HashMap<String, String> = helpers.env;
     // The instance's own variables win over a helper's.
     env.extend(cfg.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    ensure_utf8_locale(&mut env);
     Ok(Ready {
         command,
         env,
@@ -344,9 +345,48 @@ pub async fn prepare(
     })
 }
 
+/// A C/POSIX locale makes the JVM decode file paths as ASCII
+/// (sun.jnu.encoding), so a game installed under a non-ASCII path cannot even
+/// read its own jars (fails with "Error loading java.security file"). Give the
+/// child a UTF-8 locale unless one is already set.
+pub(crate) fn ensure_utf8_locale(env: &mut HashMap<String, String>) {
+    let utf8_locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().any(|k| {
+        env.get(*k)
+            .map(|v| {
+                let v = v.to_uppercase();
+                v.contains("UTF-8") || v.contains("UTF8")
+            })
+            .unwrap_or(false)
+    });
+    if !utf8_locale {
+        env.insert("LC_ALL".into(), "C.UTF-8".into());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf8_locale_added_when_missing() {
+        let mut env = HashMap::new();
+        ensure_utf8_locale(&mut env);
+        assert_eq!(env.get("LC_ALL").map(String::as_str), Some("C.UTF-8"));
+    }
+
+    #[test]
+    fn utf8_locale_added_when_posix() {
+        let mut env = HashMap::from([("LANG".to_string(), "POSIX".to_string())]);
+        ensure_utf8_locale(&mut env);
+        assert_eq!(env.get("LC_ALL").map(String::as_str), Some("C.UTF-8"));
+    }
+
+    #[test]
+    fn utf8_locale_kept_when_set() {
+        let mut env = HashMap::from([("LANG".to_string(), "en_US.UTF-8".to_string())]);
+        ensure_utf8_locale(&mut env);
+        assert!(!env.contains_key("LC_ALL"));
+    }
 
     #[test]
     fn splits_quoted_arguments() {
