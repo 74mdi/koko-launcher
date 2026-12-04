@@ -133,11 +133,8 @@
   </p>
   <div class="cmdwrap">
     <pre class="cmd">{plan.cmd}</pre>
-    <button class="copyicon" class:done={copiedCmd} onclick={copyCmd} aria-label={copiedCmd ? 'Copied' : 'Copy command'} title={copiedCmd ? 'Copied' : 'Copy'}>
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
-        <g class="i-copy"><rect x="5.5" y="5.5" width="8" height="8"/><path d="M10.5 5.5V2.5h-8v8h3"/></g>
-        <path class="i-check" d="M3 8.5l3.5 3.5L13 4.5" pathLength="1"/>
-      </svg>
+    <button class="copytxt" class:done={copiedCmd} onclick={copyCmd} aria-label={copiedCmd ? 'Copied' : 'Copy command'}>
+      <span class="t-copy" aria-hidden="true">copy</span><span class="t-done" aria-hidden="true">copied</span>
     </button>
     <span class="sr" role="status">{copiedCmd ? 'Copied' : ''}</span>
   </div>

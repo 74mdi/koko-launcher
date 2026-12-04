@@ -65,14 +65,13 @@ h1 { margin-top: var(--s6); }
 .cmd { background: var(--surface2); padding: var(--s3) var(--s4); margin: var(--s2) 0; overflow-x: auto; }
 
 .cmdwrap { position: relative; }
-.cmdwrap .cmd { margin: 0; padding-right: 48px; }
-.copyicon { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; background: transparent; color: var(--dim, var(--ink)); border: 1px solid transparent; border-radius: 0; cursor: pointer; transition: background .15s, color .2s, border-color .2s; }
-.copyicon:hover, .copyicon:focus-visible { background: var(--surface2); color: var(--ink); }
-.copyicon svg { overflow: visible; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
-.copyicon .i-copy { transform-origin: 8px 8px; transition: opacity .2s, transform .28s cubic-bezier(.2,.8,.2,1); }
-.copyicon .i-check { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset .3s ease .05s, opacity .15s; }
-.copyicon.done { color: var(--accent); }
-.copyicon.done .i-copy { opacity: 0; transform: scale(.6) rotate(-12deg); }
-.copyicon.done .i-check { stroke-dashoffset: 0; opacity: 1; }
+.cmdwrap .cmd { margin: 0; padding-right: 72px; }
+.copytxt { position: absolute; top: 6px; right: 6px; display: inline-grid; background: transparent; color: var(--ink3, var(--ink)); border: 1px solid transparent; border-radius: 0; font: inherit; font-size: var(--t-xs); padding: 4px 8px; cursor: pointer; transition: background .15s, color .25s; }
+.copytxt > span { grid-area: 1 / 1; text-align: right; transition: opacity .25s ease, transform .3s cubic-bezier(.2,.8,.2,1), filter .25s ease; }
+.copytxt .t-done { opacity: 0; transform: translateY(6px); filter: blur(3px); }
+.copytxt:hover, .copytxt:focus-visible { background: var(--surface2); color: var(--ink); }
+.copytxt.done { color: var(--accent); }
+.copytxt.done .t-copy { opacity: 0; transform: translateY(-6px); filter: blur(3px); }
+.copytxt.done .t-done { opacity: 1; transform: none; filter: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-@media (prefers-reduced-motion: reduce) { .copyicon, .copyicon * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .copytxt, .copytxt * { transition: none !important; } }
