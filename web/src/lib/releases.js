@@ -8,16 +8,16 @@ const KINDS = [
   [/windows.*\.zip$/i, { os: 'windows', arch: 'x64', name: 'Windows portable (.zip)', icon: 'archive' }],
   [/macos.*\.dmg$/i, { os: 'macos', arch: 'arm64', name: 'macOS, Apple Silicon (.dmg)', icon: 'apple', main: true }],
   [/macos.*\.zip$/i, { os: 'macos', arch: 'arm64', name: 'macOS, Apple Silicon (.app zip)', icon: 'archive' }],
-  [/aarch64\.AppImage$/i, { os: 'linux', arch: 'arm64', name: 'Linux ARM64 (AppImage)', icon: 'appimage', main: true }],
-  [/x86_64\.AppImage$/i, { os: 'linux', arch: 'x64', name: 'Linux x86_64 (AppImage)', icon: 'appimage', main: true }],
-  [/arm64\.deb$/i, { os: 'linux', arch: 'arm64', name: 'Debian / Ubuntu ARM64 (.deb)', icon: 'package' }],
-  [/amd64\.deb$/i, { os: 'linux', arch: 'x64', name: 'Debian / Ubuntu x86_64 (.deb)', icon: 'package' }],
-  [/aarch64\.rpm$/i, { os: 'linux', arch: 'arm64', name: 'Fedora / openSUSE ARM64 (.rpm)', icon: 'package' }],
-  [/x86_64\.rpm$/i, { os: 'linux', arch: 'x64', name: 'Fedora / openSUSE x86_64 (.rpm)', icon: 'package' }],
+  [/aarch64\.AppImage$/i, { os: 'linux', arch: 'arm64', name: 'Linux ARM64 (AppImage)', icon: 'appimage', main: true, kind: 'appimage' }],
+  [/x86_64\.AppImage$/i, { os: 'linux', arch: 'x64', name: 'Linux x86_64 (AppImage)', icon: 'appimage', main: true, kind: 'appimage' }],
+  [/arm64\.deb$/i, { os: 'linux', arch: 'arm64', name: 'Debian / Ubuntu ARM64 (.deb)', icon: 'package', kind: 'deb' }],
+  [/amd64\.deb$/i, { os: 'linux', arch: 'x64', name: 'Debian / Ubuntu x86_64 (.deb)', icon: 'package', kind: 'deb' }],
+  [/aarch64\.rpm$/i, { os: 'linux', arch: 'arm64', name: 'Fedora / openSUSE ARM64 (.rpm)', icon: 'package', kind: 'rpm' }],
+  [/x86_64\.rpm$/i, { os: 'linux', arch: 'x64', name: 'Fedora / openSUSE x86_64 (.rpm)', icon: 'package', kind: 'rpm' }],
   [/aarch64\.tar\.gz$/i, { os: 'linux', arch: 'arm64', name: 'Linux ARM64 (.tar.gz)', icon: 'archive' }],
   [/x86_64\.tar\.gz$/i, { os: 'linux', arch: 'x64', name: 'Linux x86_64 (.tar.gz)', icon: 'archive' }],
-  [/\.flatpak$/i, { os: 'linux', arch: 'x64', name: 'Flatpak bundle', icon: 'package' }],
-  [/^PKGBUILD$/, { os: 'linux', arch: 'any', name: 'Arch Linux (PKGBUILD)', icon: 'file' }],
+  [/\.flatpak$/i, { os: 'linux', arch: 'x64', name: 'Flatpak bundle', icon: 'package', kind: 'flatpak' }],
+  [/^PKGBUILD$/, { os: 'linux', arch: 'any', name: 'Arch Linux (PKGBUILD)', icon: 'file', kind: 'arch' }],
   [/sbom.*\.json$/i, { os: 'other', arch: 'any', name: 'SBOM (SPDX)', icon: 'file' }],
   [/^SHA256SUMS$/, { os: 'other', arch: 'any', name: 'SHA256SUMS', icon: 'shield', sums: true }]
 ];
@@ -50,6 +50,22 @@ export function shape(release) {
   };
 }
 
+// Which Linux family the browser says it runs, or null. Browsers rarely name the distro:
+// Firefox on Ubuntu or Fedora does, Chrome on Debian usually does not, so null is common.
+export function detectDistro(ua = '') {
+  if (/ubuntu|debian|linux ?mint|pop!?_?os|elementary|raspbian|kali|devuan|zorin/i.test(ua)) return 'debian';
+  if (/fedora|red ?hat|rhel|centos|rocky|alma|suse|nobara/i.test(ua)) return 'fedora';
+  if (/\barch\b|manjaro|endeavour|garuda/i.test(ua)) return 'arch';
+  return null;
+}
+
+export const DISTRO_LABEL = { debian: 'Debian / Ubuntu', fedora: 'Fedora / openSUSE', arch: 'Arch Linux' };
+const NATIVE_KIND = { debian: 'deb', fedora: 'rpm', arch: 'arch' };
+
+function isArm(s) {
+  return /aarch64|arm64/i.test(s);
+}
+
 // Best match for this visitor, or null when nothing fits (phones, BSD, ...).
 export function recommend(assets, ua = '', platform = '') {
   const s = `${ua} ${platform}`;
@@ -59,10 +75,28 @@ export function recommend(assets, ua = '', platform = '') {
   else if (/mac/i.test(platform) || /mac os/i.test(ua)) os = 'macos';
   else if (/linux|x11/i.test(s)) os = 'linux';
   if (!os) return null;
-  const arch = os === 'linux' && /aarch64|arm64/i.test(s) ? 'arm64' : 'x64';
+  const arch = os === 'linux' && isArm(s) ? 'arm64' : 'x64';
+  if (os === 'linux') {
+    const distro = detectDistro(ua);
+    const native = distro && assets.find((a) => a.kind === NATIVE_KIND[distro] && (a.arch === arch || a.arch === 'any'));
+    if (native) return native;
+  }
   const pool = assets.filter((a) => a.os === os && a.main);
   if (os === 'macos') return pool[0] ?? null;
   return pool.find((a) => a.arch === arch) ?? pool[0] ?? null;
 }
+
+// Other Linux ways to install, for the line under the main button. Flatpak is x86_64 only.
+export function linuxAlternatives(assets, pick, ua = '', platform = '') {
+  const s = `${ua} ${platform}`;
+  if (!pick || pick.os !== 'linux') return [];
+  const arch = isArm(s) ? 'arm64' : 'x64';
+  const order = ['flatpak', 'appimage', 'deb', 'rpm', 'arch'];
+  return order
+    .map((k) => assets.find((a) => a.kind === k && (a.arch === arch || a.arch === 'any') && a.file !== pick.file))
+    .filter(Boolean);
+}
+
+export const SHORT = { flatpak: 'Flatpak', appimage: 'AppImage', deb: '.deb', rpm: '.rpm', arch: 'Arch PKGBUILD' };
 
 export const OS_LABEL = { windows: 'Windows', macos: 'macOS', linux: 'Linux', other: 'Verify and extras' };

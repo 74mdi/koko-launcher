@@ -1,12 +1,14 @@
 <script>
   import { onMount } from 'svelte';
   import Icon from '$lib/Icon.svelte';
-  import { API, shape, recommend, formatSize, OS_LABEL } from '$lib/releases.js';
+  import { API, shape, recommend, linuxAlternatives, detectDistro, formatSize, OS_LABEL, DISTRO_LABEL, SHORT } from '$lib/releases.js';
 
   let { initial = null, compact = false } = $props();
   let release = $state(initial);
   let failed = $state(false);
   let pick = $state(null);
+  let alts = $state([]);
+  let distro = $state(null);
   let copied = $state('');
 
   const groups = $derived(
@@ -25,7 +27,10 @@
   function choose() {
     if (!release) return;
     const nav = navigator;
-    pick = recommend(release.assets, nav.userAgent, nav.userAgentData?.platform || nav.platform || '');
+    const plat = nav.userAgentData?.platform || nav.platform || '';
+    pick = recommend(release.assets, nav.userAgent, plat);
+    alts = linuxAlternatives(release.assets, pick, nav.userAgent, plat);
+    distro = pick?.os === 'linux' ? detectDistro(nav.userAgent) : null;
   }
 
   onMount(async () => {
@@ -62,6 +67,19 @@
         <small>{release.tag} · {formatSize(pick.size)}</small>
       </a>
       <p class="dim">{pick.name}{compact ? '' : '. Other systems and formats are in the list below.'}</p>
+      {#if pick.os === 'linux'}
+        <p class="dim">
+          {#if distro}Looks like {DISTRO_LABEL[distro]} (from your browser, which can be wrong).
+          {:else}Your browser does not say which distro this is, so the AppImage is the pick; it runs on most.{/if}
+          {#if alts.length}
+            Also:
+            {#each alts as a, i}<a href={a.url}>{SHORT[a.kind]}</a>{i < alts.length - 1 ? ', ' : ''}{/each}.
+          {/if}
+        </p>
+        {#if alts.some((a) => a.kind === 'flatpak')}
+          <p class="dim">Flatpak: <code>flatpak install --user ./{alts.find((a) => a.kind === 'flatpak').file}</code></p>
+        {/if}
+      {/if}
     {:else}
       <a class="btn big" href={release.url}><Icon name="github" /><span>Latest release {release.tag}</span></a>
     {/if}
