@@ -10,18 +10,22 @@ python3 - "$FILT" <<'PY' > /tmp/oom-ids.txt
 import json,sys
 filt=sys.argv[1]
 rows={}
+oom_ids=set()
 for l in open('qa/results/launch.jsonl'):
     l=l.strip()
-    if l: r=json.loads(l); rows[r['id']]=r
-for i,r in rows.items():
-    if r.get('result')!='crash': continue
+    if not l: continue
+    r=json.loads(l); rows[r['id']]=r
+    if r.get('result')=='crash':
+        try:
+            if 'OutOfMemoryError' in open(f"qa/results/{r['id']}.log",encoding='utf8',errors='replace').read():
+                oom_ids.add(r['id'])
+        except OSError:
+            pass
+for i in sorted(oom_ids):
+    r=rows[i]
+    if r.get('result') in ('pass','no-marker-alive'): continue
     if filt and r.get('loader')!=filt: continue
-    try:
-        log=open(f"qa/results/{i}.log",encoding='utf8',errors='replace').read()
-    except OSError:
-        continue
-    if 'OutOfMemoryError' in log:
-        print(i, r.get('mc',''), r.get('loader','vanilla'), r.get('loader_version',''))
+    print(i, r.get('mc',''), r.get('loader','vanilla'), r.get('loader_version',''))
 PY
 while read -r ID MC LOADER LVER; do
   [ -n "$ID" ] || continue
