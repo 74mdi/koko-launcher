@@ -36,5 +36,9 @@ while read -r ID MC LOADER LVER; do
   else
     SMOKE_MEM_MB=1024 sh qa/run.sh "$MC" "$LOADER" "$LVER"
   fi
+  # An interrupted run ("exited: None") is not an attempt: allow a re-retry.
+  if tail -1 "qa/results/$ID.log" | grep -q "exited: None"; then
+    rm -f "qa/results/.oom1024-$ID"
+  fi
 done < /tmp/oom-ids.txt
 echo "oom-retry done"
