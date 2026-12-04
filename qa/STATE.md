@@ -26,3 +26,11 @@
 - 06:03Z: BUG FIX - legacyfabric pre-1.6 crashed in Knot clinit (duplicate ASM classes: vanilla json's asm-all:4.1 + loader's modern asm:* modules). Fix in merged_over: drop ALL org.ow2.asm:asm-all entries when the loader ships org.ow2.asm:asm modules. Verified live: 1.3.1 + loader 0.20.1 boots Fabric fine without asm-all (my manual run only lacked natives path). GATE-OK. legacyfabric lane running on :77 (1.7.x passing); when it exhausts, rerun the list once for retries (1.3.1+old ids get the fix).
 - 06:34Z: CORRECTION - Modrinth was never down. Koko uses api.modrinth.COM (the canonical host); my DNS checks all night hit api.modrinth.NET (NXDOMAIN - my mistake, not an incident). Phase 3 mods + Modrinth packs UNBLOCKED. koko://modrinth/<inst>/<project> verified live (installed sodium into a fabric instance).
 - 06:33Z: Phase 5 partial: accounts add/use/rename/remove pass; world backup+restore+content pass; bogus koko:// link errors clearly pass; bedrock skipped (no APK, per spec); vanilla-instance koko:// correctly rejected (no loader). Pack lane: prism fixture pass; both CF zips import-fail (authors blocked 3rd-party downloads - honest upstream block); ftb:35 import-fail (forgecdn 403/404 flaky for Computronics jar); ftb:100 imported+launching.
+
+## 06:41 UTC checkpoint
+- Phase 3 lanes: fabric (:77) + forge (:78) mods.sh on 1.16.5, top-30 slugs each; per-mod launch logs now preserved (mods.sh patched). Installs all passing.
+- Phase 5: 25 rows total; update x5, interrupt-resume, full-disk, read-only, spaces-create, uri, GUI x8 all pass. Remaining: no-network launch, spaces-path launch (need a free game-test slot; unshare -rm unshare -n works for netns).
+- Phase 4: p4import.sh importing FO mrpack, BMC2 mrpack, ftb:4, ftb:103. Launch queue when a slot frees: ftb-oceanblock (QA_SECS=600), bmc4, ftb-revelation, prominence-ii-hasturian-era + the 4 new.
+- Killed a 2.5h orphaned game process (smoke-241) that was squeezing RAM and causing flaky p3 launch fails.
+- Box has only 2GB RAM: keep 2 game lanes max, watch free -m.
+- p5b.sh part2 still pending (no-network + spaces launches) - run.sh overwrites matrix row ids; write launch logic inline instead of reusing run.sh rows.
