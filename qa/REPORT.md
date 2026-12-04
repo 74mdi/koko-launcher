@@ -1,6 +1,6 @@
 # Koko Launcher QA report - overnight run 2026-12-04
 
-Updated 2026-12-04 10:20 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
+Updated 2026-12-04 14:10 UTC. Branch overnight/2026-12-04. One row per test in qa/results/launch.jsonl (latest row per id wins); per-run logs qa/results/<id>.log; launch commands qa/results/<id>.cmd.
 
 ## Matrix (latest result per id, 348 version x loader tests)
 
@@ -84,7 +84,18 @@ Reverted: launchwrapper 1.12 swap for 1.7.2 (fixed nothing - the CME is upstream
 
 ## Phase 7 (removal review)
 
-Product diff vs main: 10 files, +1032/-59. The one speculative change of the run (launchwrapper 1.12 swap) was already reverted in-run after live verification showed it fixed nothing. No leftover debug code in the product diff (2 hits are the QA harness's own evidence prints), no new dependencies, and clippy -D warnings keeps dead code out. Nothing else was removable: every other change is a fix with a live-verified failing test behind it.
+Measured with `cargo build --release --locked -p koko-cli` (profile: lto=fat, opt-level=s, strip) on the 1-core 2GB QA box, main (8640c72) vs this branch (1e09820). The CLI binary only: the GUI binary (koko-launcher) cannot be linked on this box, the fat-LTO link step is OOM-killed (SIGKILL, seen twice), so GUI binary size is NOT measured for either side.
+
+| metric | main | branch |
+|---|---|---|
+| koko CLI size | 8,223,512 B | 8,271,480 B (+47 KB, the run's fixes) |
+| startup (`koko --version`, 20 runs) | 32 ms total (1.6 ms each) | 30 ms total (1.5 ms each) |
+| unique crates in CLI dep tree | 302 | 302 |
+| duplicate crate versions (cargo tree -d) | 24 | 24 |
+| idle RAM | not measured (CLI exits immediately; GUI idle RAM needs a display session and was not run) | not measured |
+| clean build time | not measured reliably: the sandbox restarted several times and killed builds, and the branch build was resumed | not measured reliably |
+
+Result: nothing was removed, so there is no "after" improvement to claim. Product diff vs main is 9 source files, +1027/-59, no new dependencies. The one speculative change of the run (launchwrapper 1.12 swap) was reverted after live verification showed it fixed nothing. Not run: cargo machete / udeps (not installed, no network install attempted), so unused-dependency removal was NOT reviewed by tool; the duplicate-version list (24) was counted but not triaged. Because nothing was removed, the post-removal smoke test is moot; the full matrix above already ran on the branch with all fixes in.
 
 ## Phase 8 (top 10 next)
 
@@ -98,6 +109,17 @@ Product diff vs main: 10 files, +1032/-59. The one speculative change of the run
 8. Shared-store GC: the download store grew to 12GB in QA with no prune command; add `koko cache prune` with size/age policies.
 9. Shared JRE cache across data dirs: each data dir downloads its own JDK set; dedupe through the shared store like libraries.
 10. CurseForge author-blocked files: preflight the blocked-file count at import and offer a guided manual-download flow (open the page, drop the file, auto-place).
+
+## NOT tested / not verified
+
+- GUI binary size, GUI idle RAM, clean build time (see Phase 7).
+- cargo machete/udeps unused-dependency review; duplicate-crate triage.
+- Typed GUI input (search boxes etc.): headless iced ignores xdotool keys. Only page rendering was checked.
+- Windows, macOS, arm64, Wayland: only x86_64 Linux under Xvfb with software GL was available. No real GPU.
+- Bedrock: no APK (and Koko never downloads the game), so skipped.
+- Microsoft account login (device code) end to end: no real account used, offline accounts only.
+- CurseForge packs whose authors block third-party downloads (upstream policy); OceanBlock, BMC2 and Prominence II launches on the 2GB box (OOM or upstream crash). Arbitration reruns on the 8GB instabox are queued after the master sweep and have NOT run yet.
+- Master sweep (alpha to newest, Fabric first to latest): in progress, only the versions listed in qa/master/results.jsonl are done. Vanilla versions 1.0-1.2.5 needed several harness fixes and re-runs; see below.
 
 ## Harness fixes
 
