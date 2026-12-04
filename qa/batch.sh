@@ -11,6 +11,12 @@ while IFS= read -r line; do
   # resume = skip passes only; failures retry, but at most 3 attempts (SPEC)
   if [ -f qa/results/launch.jsonl ]; then
     grep "\"id\": \"$ID\"" qa/results/launch.jsonl | grep -q '\"result\": \"pass\"' && continue
+    # Pre-1.13 versions never print a menu marker: one alive run is the
+    # expected-good outcome, do not burn attempts re-running it.
+    OLDEST=$(printf '%s\n1.13\n' "$1" | sort -V | head -1)
+    if [ "$OLDEST" = "$1" ] && [ "$1" != "1.13" ]; then
+      grep "\"id\": \"$ID\"" qa/results/launch.jsonl | grep -q 'no-marker-alive' && continue
+    fi
     ATTEMPTS=$(grep -c "\"id\": \"$ID\"" qa/results/launch.jsonl)
     if [ "$ATTEMPTS" -ge 3 ]; then
       echo "$ID: KNOWN ISSUE after $ATTEMPTS attempts" >> qa/results/batch.log
