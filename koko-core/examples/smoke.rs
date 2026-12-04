@@ -62,7 +62,10 @@ async fn main() {
         let i = Instance::list(&layout.instances())
             .into_iter()
             .flatten()
-            .find(|i| i.config.name == name)
+            .find(|i| {
+                i.config.name == name
+                    || i.dir.file_name().and_then(|n| n.to_str()) == Some(name.as_str())
+            })
             .unwrap_or_else(|| panic!("no instance named {name}"));
         let mut i = i;
         i.config.max_mem_mb = Some(1024);

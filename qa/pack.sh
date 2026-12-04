@@ -31,7 +31,7 @@ while IFS= read -r ref; do
     echo "{\"id\": \"pack-$SID\", \"result\": \"import-fail\", \"stage\": \"import\", \"note\": \"no new instance dir\"}" >> qa/results/launch.jsonl
     continue
   fi
-  MC=$(python3 -c "import json; print(json.load(open('$DD/instances/$INST/instance.json'))['mc_version'])" 2>/dev/null || echo unknown)
+  MC=$(sed -n 's/^mc_version = "\(.*\)"/\1/p' "$DD/instances/$INST/instance.cfg" 2>/dev/null); MC=${MC:-unknown}
   # big packs need longer to reach the menu under llvmpipe
   QA_SECS=${QA_SECS:-300} sh qa/run.sh "$MC" instance "$INST" >> qa/results/batch.log 2>&1
   # passing test instances get deleted (SPEC); keep failures for the retry.
