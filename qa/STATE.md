@@ -3,7 +3,7 @@
   setsid nohup sh qa/batch.sh qa/results/phase1.list > qa/results/batch.log 2>&1 &
   setsid nohup env QA_DISPLAY=78 sh qa/batch.sh qa/results/phase2-fabric.list > qa/results/batch-fabric.log 2>&1 &
 - Branch: overnight/2026-12-04 (never push to main)
-- Now: Phase 1 vanilla sweep RUNNING (setsid sh qa/batch.sh qa/results/phase1.list)
+- Now: Phase 1 vanilla sweep at ~1.8.x (fast, ~20s/version); fabric lane at ~1.16.x; both lanes relaunched after each sandbox pause
 - Results: qa/results/launch.jsonl (append), logs qa/results/<id>.log, shots qa/results/<id>.png
 - Pre-1.13 no-marker-alive rows are terminal (batch.sh skips them; no marker exists to wait for)
 - Next: when phase1.list exhausts, re-run batch.sh on phase1.list (retries non-passes, max 3),
