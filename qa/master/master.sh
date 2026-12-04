@@ -69,7 +69,7 @@ W=$(DISPLAY=":$DISP" xdotool search --name "Minecraft" 2>/dev/null | tail -1)
 [ -n "$W" ] && DISPLAY=":$DISP" xdotool windowfocus --sync "$W" 2>/dev/null
 cl 512 297              # Back to Game, or harmless crosshair punch
 [ $OLD = 1 ] && sleep 10 || sleep 25
-DISPLAY=":$DISP" xdotool mousemove_relative -- -450 -40 2>/dev/null
+DISPLAY=":$DISP" xdotool mousemove_relative -- -450 -70 2>/dev/null
 sleep 3
 DISPLAY=":$DISP" scrot -o "$RES/$ID-world.png"
 kill -TERM -$PID 2>/dev/null; sleep 2; pkill -f 'java.*gameDir' 2>/dev/null
