@@ -183,8 +183,15 @@ impl Modrinth {
             facets.push(vec![format!("versions:{v}")]);
         }
         let f = serde_json::to_string(&facets).unwrap_or_default();
+        // No query means the user has not typed anything: show the top of the
+        // category instead of an arbitrary relevance order.
+        let index = if query.trim().is_empty() {
+            "downloads"
+        } else {
+            "relevance"
+        };
         self.get(&format!(
-            "/search?query={}&facets={}&offset={offset}&limit={limit}",
+            "/search?query={}&facets={}&index={index}&offset={offset}&limit={limit}",
             urlenc(query),
             urlenc(&f)
         ))

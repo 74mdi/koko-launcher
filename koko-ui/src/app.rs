@@ -252,6 +252,7 @@ enum Msg {
 enum BrowseKind {
     Mods,
     Modpacks,
+    ResourcePacks,
     Shaders,
 }
 
@@ -260,6 +261,7 @@ impl BrowseKind {
         match self {
             BrowseKind::Mods => "mods",
             BrowseKind::Modpacks => "modpacks",
+            BrowseKind::ResourcePacks => "resource packs",
             BrowseKind::Shaders => "shaders",
         }
     }
@@ -267,10 +269,16 @@ impl BrowseKind {
         match self {
             BrowseKind::Mods => "mod",
             BrowseKind::Modpacks => "modpack",
+            BrowseKind::ResourcePacks => "resourcepack",
             BrowseKind::Shaders => "shader",
         }
     }
-    const ALL: [BrowseKind; 3] = [BrowseKind::Mods, BrowseKind::Modpacks, BrowseKind::Shaders];
+    const ALL: [BrowseKind; 4] = [
+        BrowseKind::Mods,
+        BrowseKind::Modpacks,
+        BrowseKind::ResourcePacks,
+        BrowseKind::Shaders,
+    ];
 }
 
 /// Which creation path the new-instance view shows.
@@ -753,6 +761,18 @@ impl App {
             Msg::Tab(t) => {
                 self.tab = t;
                 self.page = Page::Instances;
+                if t == Tab::Mods {
+                    // The mods tab browses content FOR this instance: default
+                    // back to mods (the modpack kind creates instances instead)
+                    // and always have the top list loaded.
+                    if self.browse_kind == BrowseKind::Modpacks {
+                        self.browse_kind = BrowseKind::Mods;
+                        self.hits.clear();
+                    }
+                    if self.hits.is_empty() && !self.busy {
+                        return self.search();
+                    }
+                }
                 if t == Tab::Worlds {
                     self.reload_worlds();
                 }
@@ -842,6 +862,7 @@ impl App {
                 self.detail = None;
                 if m == NewMode::Modpack {
                     self.browse_kind = BrowseKind::Modpacks;
+                    return self.search();
                 }
             }
             Msg::ImportPathInput(s) => self.import_path = s,
@@ -1376,9 +1397,9 @@ impl App {
             Msg::BrowseKind(k) => {
                 self.browse_kind = k;
                 self.detail = None;
-                if !self.query.is_empty() {
-                    return self.search();
-                }
+                // With an empty query this loads the top of the category, so
+                // browse pages are never a blank "type to search" slate.
+                return self.search();
             }
             Msg::InstallHit(hit) => return self.install_hit(hit),
             Msg::CheckUpdates => return self.check_updates(),
@@ -1684,7 +1705,7 @@ impl App {
         // Modpacks are filtered by nothing local: they create their own instance.
         let (mc, loader) = match kind {
             BrowseKind::Modpacks => (None, None),
-            BrowseKind::Shaders => (mc, None),
+            BrowseKind::ResourcePacks | BrowseKind::Shaders => (mc, None),
             BrowseKind::Mods => (
                 mc,
                 (loader != LoaderKind::Vanilla).then(|| loader.modrinth_slug()),
@@ -1859,7 +1880,7 @@ impl App {
         let s = self.settings.clone();
         match kind {
             BrowseKind::Modpacks => self.install_pack(hit, None),
-            BrowseKind::Shaders => {
+            BrowseKind::ResourcePacks | BrowseKind::Shaders => {
                 let Some(i) = self.current().cloned() else {
                     return Task::none();
                 };
@@ -1880,9 +1901,15 @@ impl App {
                                 files.find(|f| f.primary).or_else(|| files.next())
                             })
                             .ok_or_else(|| {
-                                "no shader pack for this Minecraft version".to_string()
+                                format!(
+                                    "no {} for this Minecraft version",
+                                    kind.label().trim_end_matches('s')
+                                )
                             })?;
-                        let dir = i.game_dir().join("shaderpacks");
+                        let dir = i.game_dir().join(match kind {
+                            BrowseKind::ResourcePacks => "resourcepacks",
+                            _ => "shaderpacks",
+                        });
                         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                         dl.run(
                             vec![koko_download::Job::new(&file.url, dir.join(&file.filename))],
@@ -2689,7 +2716,7 @@ impl App {
             modes,
             field(p, "search modrinth modpacks", &self.query, Msg::SearchInput),
             if self.hits.is_empty() {
-                container(label(p, "type to search; results load as you type"))
+                container(label(p, "loading the top modpacks..."))
             } else {
                 container(scrollable(found).height(Fill))
             },
@@ -3295,6 +3322,7 @@ impl App {
                     match self.browse_kind {
                         BrowseKind::Mods => "search mods",
                         BrowseKind::Modpacks => "search modpacks",
+                        BrowseKind::ResourcePacks => "search resource packs",
                         BrowseKind::Shaders => "search shaders",
                     },
                     &self.query
