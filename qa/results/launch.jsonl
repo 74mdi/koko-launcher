@@ -481,3 +481,27 @@
 {"id": "pack-qa-meta-packs-cf-876781-zip-", "result": "import-fail", "stage": "import", "note": null}
 {"id": "pack-qa-meta-packs-cf-466901-zip-", "result": "import-fail", "stage": "import", "note": null}
 {"id": "1.4.4-legacyfabric", "mc": "1.4.4", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "no-marker-alive", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 80, "cache_mb": 15852, "note": "blank-screenshot"}
+{"id": "1.4.5-legacyfabric", "mc": "1.4.5", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "no-marker-alive", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 78, "cache_mb": 15873, "note": "blank-screenshot"}
+{"id": "1.4.6-legacyfabric", "mc": "1.4.6", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "no-marker-alive", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 80, "cache_mb": 15879, "note": "blank-screenshot"}
+{"id": "1.18.2-instance-ftb-stoneblock-3", "mc": "1.18.2", "loader": "instance", "loader_version": "ftb-stoneblock-3", "result": "pass", "stage": "menu", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "21.0.13.1", "java_path": "/tmp/qa-data/java/temurin-21/jdk-21.0.13.1+2-jre/bin/java", "marker_secs": 188, "duration_secs": 198, "cache_mb": 15885, "note": "blank-screenshot"}
+{"id": "pack-ftb-35-", "result": "import-fail", "stage": "import", "note": null}
+{"id": "1.4.7-legacyfabric", "mc": "1.4.7", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "no-marker-alive", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 80, "cache_mb": 15991, "note": "blank-screenshot"}
+{"id": "1.5.1-legacyfabric", "mc": "1.5.1", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "no-marker-alive", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 78, "cache_mb": 16015, "note": "blank-screenshot"}
+{"id": "1.5.2-legacyfabric", "mc": "1.5.2", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "no-marker-alive", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 79, "cache_mb": 16022, "note": "blank-screenshot"}
+{"id": "1.7.9-legacyfabric", "mc": "1.7.9", "loader": "legacyfabric", "loader_version": "0.20.1", "result": "fatal", "stage": "none", "alive": "yes", "crash_report": "no", "fatal": "yes", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 78, "cache_mb": 16022, "note": null}
+{"id": "1.16.5-instance-ftb-oceanblock", "mc": "1.16.5", "loader": "instance", "loader_version": "ftb-oceanblock", "result": "fail", "stage": "none", "alive": "no", "crash_report": "no", "fatal": "no", "java": "1.8.0_514", "java_path": "/tmp/qa-data/java/temurin-8/jdk8u514-b01-jre/bin/java", "marker_secs": null, "duration_secs": 297, "cache_mb": 16022, "note": null}
+{"id": "p5-account-add-use", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-account-rename", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-account-rename-visible", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-account-remove", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-backup", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-restore", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-restore-content", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-uri-instance", "result": "fail", "stage": "phase5", "note": "error: unsupported koko link: koko://instance/p5world (want koko://modrinth/<instance>/<project>)"}
+{"id": "p5-uri-bogus-errors-clearly", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-bedrock-no-apk", "result": "skipped", "stage": "phase5", "note": "no APK imported (spec: mark skipped)"}
+{"id": "p5-uri-modrinth", "result": "blocked", "stage": "phase5", "note": "Modrinth API NXDOMAIN; error message shown: error: this instance has no mod loader"}
+{"id": "p5-create-fabric", "result": "pass", "stage": "phase5", "note": ""}
+{"id": "p5-uri-modrinth-install", "result": "pass", "stage": "phase5", "note": "koko://modrinth/p5fab/sodium installed the jar"}
+{"id": "p3-1.16.5-fabric-fabric-api-install", "mc": "1.16.5", "loader": "fabric", "result": "pass", "stage": "phase3", "note": ""}
+{"id": "p3-1.16.5-forge-entityculling-install", "mc": "1.16.5", "loader": "forge", "result": "pass", "stage": "phase3", "note": ""}
