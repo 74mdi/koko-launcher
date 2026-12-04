@@ -1,0 +1,35 @@
+#!/bin/sh
+# qa/oom-retry.sh [loader-filter]
+# Serial 1024MB retry for ids whose LATEST launch.jsonl result is an
+# OutOfMemoryError crash at the 512MB sweep cap. The box has 2GB total, so
+# this must run as the ONLY active lane (check `pgrep -fc "sh qa/batch.sh"`).
+set -u
+cd "$(dirname "$0")/.."
+FILT="${1:-}"
+python3 - "$FILT" <<'PY' > /tmp/oom-ids.txt
+import json,sys
+filt=sys.argv[1]
+rows={}
+for l in open('qa/results/launch.jsonl'):
+    l=l.strip()
+    if l: r=json.loads(l); rows[r['id']]=r
+for i,r in rows.items():
+    if r.get('result')!='crash': continue
+    if filt and r.get('loader')!=filt: continue
+    try:
+        log=open(f"qa/results/{i}.log",encoding='utf8',errors='replace').read()
+    except OSError:
+        continue
+    if 'OutOfMemoryError' in log:
+        print(i, r.get('mc',''), r.get('loader','vanilla'), r.get('loader_version',''))
+PY
+while read -r ID MC LOADER LVER; do
+  [ -n "$ID" ] || continue
+  echo "oom-retry $ID at 1024MB"
+  if [ "$LOADER" = vanilla ]; then
+    SMOKE_MEM_MB=1024 sh qa/run.sh "$MC"
+  else
+    SMOKE_MEM_MB=1024 sh qa/run.sh "$MC" "$LOADER" "$LVER"
+  fi
+done < /tmp/oom-ids.txt
+echo "oom-retry done"
