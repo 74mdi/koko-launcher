@@ -246,6 +246,13 @@ pub async fn prepare(
         }
     }
 
+    // FML 1.6 (forge before 1.7) validates the client jar's signing
+    // certificate against a hardcoded one; the jar Mojang serves today no
+    // longer matches it, so FML refuses to launch. FML's own escape hatch.
+    if cfg.loader.kind == crate::LoaderKind::Forge && pre_1_7(&cfg.mc_version) {
+        extra_jvm.push("-Dfml.ignoreInvalidMinecraftCertificates=true".into());
+    }
+
     let mut sys_notes = Vec::new();
     if cfg!(target_os = "linux") && (cfg.system_glfw || cfg.system_openal) {
         let (f, n) = crate::wrappers::system_lib_flags(
@@ -353,5 +360,36 @@ mod tests {
     fn presets() {
         assert!(preset_args("performance").contains(&"-XX:+UseG1GC".to_string()));
         assert!(preset_args("vanilla").is_empty());
+    }
+}
+
+/// True for Minecraft versions before 1.7 (1.6.x, 1.5.x, alpha/beta).
+fn pre_1_7(mc: &str) -> bool {
+    let mut it = mc.split('.');
+    // alpha/beta ids (a1.0.4, b1.7.3) do not parse and are all pre-1.7
+    let Some(major) = it.next().and_then(|p| p.parse::<u32>().ok()) else {
+        return true;
+    };
+    let minor: u32 = match it.next() {
+        Some(p) => match p.parse() {
+            Ok(n) => n,
+            Err(_) => return true,
+        },
+        None => return false,
+    };
+    major == 1 && minor < 7
+}
+
+#[cfg(test)]
+mod pre_1_7_tests {
+    #[test]
+    fn era_detection() {
+        assert!(super::pre_1_7("1.6.4"));
+        assert!(super::pre_1_7("1.5.2"));
+        assert!(super::pre_1_7("b1.7.3"));
+        assert!(super::pre_1_7("a1.0.4"));
+        assert!(!super::pre_1_7("1.7.10"));
+        assert!(!super::pre_1_7("1.20.1"));
+        assert!(!super::pre_1_7("26.1"));
     }
 }
