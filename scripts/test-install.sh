@@ -83,5 +83,6 @@ expect "missing release reports download failure" 'download failed' "$out"
 
 [ "$(cat "$(dirname "$0")/../scripts/install.sh" | cksum)" = "$(cat "$(dirname "$0")/../web/static/install.sh" | cksum)" ] && ok "web/static/install.sh matches scripts/install.sh" || bad "web/static/install.sh differs from scripts/install.sh (copy it)"
 
+[ "$(cksum < scripts/install.ps1)" = "$(cksum < web/static/install.ps1)" ] && ok "web/static/install.ps1 matches scripts/install.ps1" || bad "web/static/install.ps1 differs (copy it)"
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

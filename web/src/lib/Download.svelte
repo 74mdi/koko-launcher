@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { base } from '$app/paths';
   import Icon from '$lib/Icon.svelte';
-  import { API, shape, recommend, linuxAlternatives, detectDistro, formatSize, OS_LABEL, DISTRO_LABEL, DISTRO_CHOICES, SHORT } from '$lib/releases.js';
+  import { API, shape, recommend, linuxAlternatives, detectDistro, formatSize, OS_LABEL, DISTRO_LABEL, DISTRO_CHOICES, SHORT, installPlan } from '$lib/releases.js';
 
   let { initial = null, compact = false } = $props();
   let release = $state(initial);
@@ -11,6 +11,9 @@
   let alts = $state([]);
   let distro = $state(null);
   let chosen = $state(null);
+  let cmdOs = $state(null);
+  let arm = $state(false);
+  let copiedCmd = $state(false);
   const KEY = 'koko-distro';
   let copied = $state('');
 
@@ -33,6 +36,7 @@
     const plat = nav.userAgentData?.platform || nav.platform || '';
     pick = recommend(release.assets, nav.userAgent, plat, chosen);
     alts = linuxAlternatives(release.assets, pick, nav.userAgent, plat);
+    arm = /aarch64|arm64/i.test(nav.userAgent + ' ' + plat);
     distro = pick?.os === 'linux' ? (chosen && chosen !== 'other' ? chosen : chosen ? null : detectDistro(nav.userAgent)) : null;
   }
 
@@ -63,6 +67,12 @@
       copied = a.file;
       setTimeout(() => (copied = ''), 1600);
     } catch {}
+  }
+
+  const osNow = $derived(cmdOs ?? pick?.os ?? 'linux');
+  const plan = $derived(release ? installPlan(release.assets, osNow, osNow === 'linux' ? (chosen && chosen !== 'other' ? chosen : chosen ? null : distro) : null, arm) : null);
+  async function copyCmd() {
+    try { await navigator.clipboard.writeText(plan.cmd); copiedCmd = true; setTimeout(() => (copiedCmd = false), 1600); } catch {}
   }
 
   const when = (d) => new Date(d).toISOString().slice(0, 10);
@@ -111,6 +121,24 @@
   <a class="btn" href="https://github.com/74mdi/koko-launcher/releases/latest">latest release on GitHub</a>
 {:else}
   <p class="dim">Looking up the latest release...</p>
+{/if}
+
+{#if release && !compact && plan}
+  <h2>install from the terminal</h2>
+  <p class="picker">
+    <span class="dim">System:</span>
+    {#each [['windows', 'Windows'], ['macos', 'macOS'], ['linux', 'Linux']] as [id, label]}
+      <button class:on={osNow === id} onclick={() => (cmdOs = id)}>{label}</button>
+    {/each}
+  </p>
+  <pre class="cmd">{plan.cmd}</pre>
+  <p class="picker"><button onclick={copyCmd}>{copiedCmd ? 'copied' : 'copy command'}</button></p>
+  {#if plan.asset}
+    <p class="dim">
+      Will download <strong>{plan.asset.file}</strong> ({release.tag}, {formatSize(plan.asset.size)}), check its SHA-256 against
+      the release, then {plan.how}.
+    </p>
+  {/if}
 {/if}
 
 {#if release && !compact}

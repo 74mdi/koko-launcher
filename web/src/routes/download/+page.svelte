@@ -9,13 +9,10 @@
 
 <Download initial={data.release} />
 
-<h2>install from the terminal</h2>
-<pre>curl -fsSL https://74mdi.github.io/koko-launcher/install.sh | sh</pre>
 <p>
-  One line. It detects your OS, CPU and Linux distro, downloads the matching file from the latest release,
-  checks it against SHA256SUMS, and installs it: the .deb or .rpm through apt, dnf or zypper when it can use
-  sudo, otherwise a per-user install in ~/.local. A single progress line shows each step. Read it first:
-  <a href="https://github.com/74mdi/koko-launcher/blob/main/scripts/install.sh">scripts/install.sh</a>.
+  The installer scripts are plain text, read them first:
+  <a href="https://github.com/74mdi/koko-launcher/blob/main/scripts/install.sh">install.sh</a> and
+  <a href="https://github.com/74mdi/koko-launcher/blob/main/scripts/install.ps1">install.ps1</a>.
   Options: <code>--version X.Y.Z</code>, <code>--method deb|rpm|tarball|appimage|flatpak</code>, <code>--dry-run</code>.
 </p>
 
