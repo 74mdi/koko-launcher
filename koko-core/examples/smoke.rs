@@ -71,20 +71,23 @@ async fn main() {
         let mut cfg = InstanceConfig::new("smoke", &ver, loader);
         // 512MB default keeps two parallel lanes inside the QA box's 2GB;
         // SMOKE_MEM_MB raises the cap for serial retries of OOM failures.
-        cfg.max_mem_mb = Some(
-            std::env::var("SMOKE_MEM_MB")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(512),
-        );
-        match Instance::list(&layout.instances())
+        let mem: u32 = std::env::var("SMOKE_MEM_MB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(512);
+        cfg.max_mem_mb = Some(mem);
+        let mut i = match Instance::list(&layout.instances())
             .into_iter()
             .flatten()
             .find(|i| i.config.mc_version == ver && i.config.loader.kind == cfg.loader.kind)
         {
             Some(i) => i,
             None => Instance::create(&layout.instances(), cfg).unwrap(),
-        }
+        };
+        // The override applies to reused instances too: a sweep-created
+        // 512MB instance must not pin a later 1024MB retry.
+        i.config.max_mem_mb = Some(mem);
+        i
     };
     let account = Account {
         name: "Smoke".into(),
