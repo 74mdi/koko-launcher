@@ -329,3 +329,16 @@ async fn cancel_works_while_paused() {
         DownloadError::Cancelled
     ));
 }
+
+#[test]
+fn duplicate_destinations_are_deduped() {
+    // Version JSONs repeat libraries (1.13-1.16 lwjgl pairs); two jobs with
+    // the same dest raced on the .part file and the second rename failed
+    // with ENOENT (overnight QA OBS-1: transient "io: No such file or
+    // directory" during prepare on 1.13 and 1.16.5).
+    let j = |dest: &str| crate::Job::new("https://example.invalid/x.jar", dest);
+    let out = crate::dedup_jobs(vec![j("/a/x.jar"), j("/b/y.jar"), j("/a/x.jar")]);
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].dest.to_str().unwrap(), "/a/x.jar");
+    assert_eq!(out[1].dest.to_str().unwrap(), "/b/y.jar");
+}

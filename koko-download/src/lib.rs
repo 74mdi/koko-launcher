@@ -118,6 +118,17 @@ pub struct Job {
     pub size: Option<u64>,
 }
 
+/// Two jobs must never share a destination: they would write the same
+/// .part file concurrently, and whichever rename lands second hits ENOENT.
+/// Version JSONs legitimately repeat a library (1.13-1.16 ship each lwjgl
+/// entry twice), so keep only the first job for each destination.
+fn dedup_jobs(jobs: Vec<Job>) -> Vec<Job> {
+    let mut seen = std::collections::HashSet::new();
+    jobs.into_iter()
+        .filter(|j| seen.insert(j.dest.clone()))
+        .collect()
+}
+
 impl Job {
     pub fn new(url: impl Into<String>, dest: impl Into<PathBuf>) -> Job {
         Job {
@@ -354,6 +365,7 @@ impl Downloader {
         jobs: Vec<Job>,
         on_progress: Option<OnProgress>,
     ) -> Result<(), DownloadError> {
+        let jobs = dedup_jobs(jobs);
         let total = jobs.len();
         let bytes_total: u64 = jobs.iter().filter_map(|j| j.size).sum();
         let done = Arc::new(AtomicUsize::new(0));
