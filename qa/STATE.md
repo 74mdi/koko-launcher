@@ -14,3 +14,4 @@
 - Data dir /tmp/qa-data, Xvfb :77 managed by run.sh
 - Commit gate: fmt, clippy -D warnings --locked, tests, gen.py --check
 - 02:43Z: bug fix 8d583be quilt loader pick (stable inference + sort). 1.19.2-quilt row will retry in lane (needs lane binary rebuilt: check run.sh builds; else relaunch quilt lane). Check push landed.
+- 02:58Z: quilt lane paused; oom-retry.sh running 7 OOM ids serially at 1024MB on :78 (prerelease pins stripped). After it finishes: relaunch quilt lane on :78. forge lane on :77 unaffected. SMOKE_MEM_MB override added (512 default).
