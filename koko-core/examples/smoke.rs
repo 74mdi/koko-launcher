@@ -68,7 +68,13 @@ async fn main() {
             })
             .unwrap_or_else(|| panic!("no instance named {name}"));
         let mut i = i;
-        i.config.max_mem_mb = Some(1024);
+        // SMOKE_MEM_MB overrides the cap here too (big packs get a last
+        // memory-tuned solo retry before they become environmental KNOWN ISSUES).
+        let mem: u32 = std::env::var("SMOKE_MEM_MB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1024);
+        i.config.max_mem_mb = Some(mem);
         i
     } else {
         let mut cfg = InstanceConfig::new("smoke", &ver, loader);
