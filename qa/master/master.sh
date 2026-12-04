@@ -34,7 +34,7 @@ else
     [ $a -gt 1 ] && { scrot -o $OUT/$ID-retry$((a-1)).png; cl 512 600; sleep 2; cl 512 377; sleep 2; }
     cl 350 587; sleep 2; cl 663 537; sleep 2; cl 350 587; sleep 2
     for i in $(seq 1 24); do sleep 5
-      if [ -n "$(ls -d /tmp/koko-smoke/instances/$INST/.minecraft/saves/*/ $HOME/.minecraft/saves/*/ 2>/dev/null)" ]; then pass=1; break; fi
+      if [ -n "$(ls -d /tmp/koko-smoke/instances/$INST/minecraft/saves/*/ $HOME/.minecraft/saves/*/ 2>/dev/null)" ]; then pass=1; break; fi
     done
     [ $pass -eq 1 ] && break
   done
