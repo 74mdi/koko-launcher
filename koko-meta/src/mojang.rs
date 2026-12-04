@@ -336,11 +336,14 @@ impl VersionJson {
     /// Merge a loader profile over its vanilla parent. Loader libraries come first on the classpath,
     /// loader arguments are appended, and the loader's main class wins.
     pub fn merged_over(self, parent: VersionJson) -> VersionJson {
+        // A loader may replace a vanilla library, e.g. a newer asm. Keep the loader's.
+        // Dedup only against the loader's own libraries: the vanilla list can carry
+        // intentional same-GA duplicates (1.14 ships lwjgl twice, the second entry
+        // holds the natives classifiers), and dropping those loses the natives.
+        let loader_keys: Vec<String> = self.libraries.iter().map(|l| ga(&l.name)).collect();
         let mut libs = self.libraries;
         for l in parent.libraries {
-            // A loader may replace a vanilla library, e.g. a newer asm. Keep the loader's.
-            let key = ga(&l.name);
-            if !libs.iter().any(|x| ga(&x.name) == key) {
+            if !loader_keys.iter().any(|k| *k == ga(&l.name)) {
                 libs.push(l);
             }
         }
