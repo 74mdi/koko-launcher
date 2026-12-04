@@ -13,3 +13,4 @@
 - Harness (early-stop verified: 1.14.2-fabric marker 147s dur 158s): early-stop 10s after menu marker (log line 'game still alive'), 180s marker cap, 75s pre-1.13 cap, crash scan scoped to own instance (atomic replaces)
 - Data dir /tmp/qa-data, Xvfb :77 managed by run.sh
 - Commit gate: fmt, clippy -D warnings --locked, tests, gen.py --check
+- 02:43Z: bug fix 8d583be quilt loader pick (stable inference + sort). 1.19.2-quilt row will retry in lane (needs lane binary rebuilt: check run.sh builds; else relaunch quilt lane). Check push landed.

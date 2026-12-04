@@ -1,0 +1,5 @@
+start 1.7.10 01:06:07
+1.7.10-vanilla: pass (stage=menu alive=yes crash=no fatal=no java=1.8.0_514 marker=10s)
+start 1.16.5 01:07:17
+1.16.5-vanilla: fail (stage=none alive=no crash=no fatal=no java= marker=nones)
+start 1.21.4 01:07:19
