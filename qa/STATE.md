@@ -42,3 +42,12 @@
 - Fixed koko bug #13: verify_file hash-over-size (08e9091). BMC2 import now passes.
 - Pack launch queue (need free slot): ftb-oceanblock (QA_SECS=600), bmc4, ftb-revelation, prominence-ii-hasturian-era, fabulously-optimized, better-mc-fabric-bmc2-3, ftb-presents-stoneblock-2-2, ftb-skies.
 - p5 remaining: no-network launch (unshare -rm unshare -n), spaces-path launch. Write launch inline, not via run.sh (row ids).
+
+## 09:56 UTC checkpoint
+- Branch pushed for real now: earlier "pushed" claim was wrong (no remote branch existed). First push rejected (389MB cf-466901.zip in history); filter-repo purged 3 big fixtures from history, .gitignore now excludes qa/meta/packs/*.zip|*.mrpack (files kept on disk). Branch overnight/2026-12-04 on GitHub at 9e71525+.
+- BIG FINDING: BMC2's "no-marker-alive" launches were actually a modal "Your modpack is missing the following mods" AWT dialog (screenshot qa/results/p4-bmc2-dialog.png). Instance better-mc-fabric-bmc2-3 was a PARTIAL import: 35/204 v1-index files on disk, 0 in shared store. pack.json recorded only what landed (record() hashes disk). Import retried twice pre-bug-#13-fix (Structory, then Controlling size-mismatch fails); the "successful" retry2 left the partial state. Root cause of WHY retry2 succeeded with 169 missing NOT yet pinned down (import code propagates dl errors; could not reproduce: fresh import of BMC2 v1 into /tmp/repro-data with current binary = 0/204 missing, code verified correct). Suspect retry2 ran against leftover state or an intermediate binary. Deleted the stale instance; re-import running into /tmp/qa-data (instance will be better-mc-fabric-1-20-1); relaunch queued in p5queue2.sh after p5queue.sh (oceanblock solo 1500s -> p5net -> p5spaces) finishes.
+- FTB Skies 1.19.2: launch reaches mod construction, then a pack mod crashes in ASM analysis ("Insufficient maximum stack size", ASM 9.7) - upstream mod/Java issue, known-issue row. One confirm retry in lane D.
+- FTB OceanBlock 1.16.5: dmesg-confirmed OOM kill at ~1.4GB RSS while sharing the box; solo retry queued first in p5queue.sh.
+- Phase 5 leftovers scripted: qa/p5net.sh (no-network via unshare -rm unshare -n, smoke 1.7.10), qa/p5spaces.sh (install+launch under "/tmp/qa sp ace/hämðï data", sp1 1.21.1, max_mem capped 1024 for the box). Both queued in p5queue.sh.
+- Lane D (:77) now on prominence-ii (1500s cap), then ftb-skies confirm.
+- Follow-up queued for later runs: p5queue2.sh relaunches BMC2 (QA_SECS=900, :78) after p5queue "all done".
