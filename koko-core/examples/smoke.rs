@@ -26,11 +26,25 @@ async fn main() {
                 "fabric" => koko_core::LoaderKind::Fabric,
                 "quilt" => koko_core::LoaderKind::Quilt,
                 "forge" => koko_core::LoaderKind::Forge,
-                _ => koko_core::LoaderKind::Neoforge,
+                "neoforge" => koko_core::LoaderKind::Neoforge,
+                "legacyfabric" => koko_core::LoaderKind::LegacyFabric,
+                "babric" => koko_core::LoaderKind::Babric,
+                other => panic!("unknown loader {other}"),
             };
             // SMOKE_LOADER_VERSION pins an exact loader build; otherwise the
             // newest stable one is used.
             let version = match std::env::var("SMOKE_LOADER_VERSION").ok().as_deref() {
+                // OLDEST = oldest stable build for this MC version,
+                // RECOMMENDED = newest stable (Forge marks its promoted build stable).
+                Some(pin) if pin == "OLDEST" || pin == "RECOMMENDED" => {
+                    let v = installer.loader_versions(kind, &ver).await.unwrap();
+                    let pick = if pin == "OLDEST" {
+                        v.iter().rev().find(|(_, st)| *st).or_else(|| v.last())
+                    } else {
+                        v.iter().find(|(_, st)| *st).or_else(|| v.first())
+                    };
+                    pick.expect("no loader builds for this version").0.clone()
+                }
                 Some(pin) if !pin.is_empty() => pin.to_string(),
                 _ => {
                     let v = installer.loader_versions(kind, &ver).await.unwrap();
