@@ -24,7 +24,11 @@ for MC in $(echo "$MCS" | tr ',' ' '); do
     if $K mods add "$INST" "$slug" --data-dir "$DD" > "qa/results/p3-add-$INST-$slug.log" 2>&1; then
       row "p3-$MC-$LOADER-$slug-install" "$MC" "$LOADER" pass
     else
-      row "p3-$MC-$LOADER-$slug-install" "$MC" "$LOADER" fail "$(tail -1 qa/results/p3-add-$INST-$slug.log | head -c 100)"
+      if grep -q "no $LOADER build of" "qa/results/p3-add-$INST-$slug.log"; then
+        row "p3-$MC-$LOADER-$slug-install" "$MC" "$LOADER" skip "no $LOADER build for $MC exists upstream"
+      else
+        row "p3-$MC-$LOADER-$slug-install" "$MC" "$LOADER" fail "$(tail -1 qa/results/p3-add-$INST-$slug.log | head -c 100)"
+      fi
       continue
     fi
     # launch just this mod: fresh instance dir would be slow; launch the
