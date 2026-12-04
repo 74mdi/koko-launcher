@@ -3,3 +3,4 @@
 .DS_Store
 fuzz/target/
 fuzz/Cargo.lock
+*.cmd

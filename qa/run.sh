@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.."
 V="$1"; LOADER="${2:-vanilla}"; LVER="${3:-}"
 ID="${V}-${LOADER}${LVER:+-$LVER}"
 export KOKO_DATA_DIR="${KOKO_DATA_DIR:-/tmp/qa-data}"
+export SMOKE_CMD_FILE="qa/results/$ID.cmd"
 OUT="qa/results/$ID.log"
 SECS="${QA_SECS:-180}"
 DISPLAY_NUM=${QA_DISPLAY:-77}

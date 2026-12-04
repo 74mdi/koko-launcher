@@ -113,15 +113,11 @@ async fn main() {
         ready.java.path.display(),
         ready.java.version
     );
-    eprintln!(
-        "{}",
-        ready
-            .command
-            .display_redacted("fake-token")
-            .chars()
-            .take(400)
-            .collect::<String>()
-    );
+    let full_cmd = ready.command.display_redacted("fake-token");
+    if let Ok(p) = std::env::var("SMOKE_CMD_FILE") {
+        let _ = std::fs::write(p, &full_cmd);
+    }
+    eprintln!("{}", full_cmd.chars().take(400).collect::<String>());
     let (tx, mut rx) = mpsc::unbounded_channel();
     let p = koko_launch::spawn(&ready.command, &ready.env, tx).unwrap();
     let mut log = String::new();
