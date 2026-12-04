@@ -1,0 +1,17 @@
+# Launch-stage log markers, learned from known-good runs.
+# The harness greps the captured game output for any of these.
+# "menu" = the game reached the main menu stage (texture atlas stitched or
+# resource reload done or the sound engine started at the menu).
+# Extend per era as the sweep learns (1.5.2-era logs no such marker so far).
+
+menu = [
+    "Created: ",        # texture atlas stitched ("Created: 1024x512x4 minecraft:textures/atlas/blocks.png")
+    "Sound engine",     # sound engine starts when the menu loads
+    "atlas",            # generic atlas mention on some versions
+]
+
+fatal = [
+    "Exception in thread \"main\"",
+    "Fatal",
+    "A fatal error has been detected by the Java Runtime Environment",
+]

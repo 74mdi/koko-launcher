@@ -28,8 +28,15 @@ async fn main() {
                 "forge" => koko_core::LoaderKind::Forge,
                 _ => koko_core::LoaderKind::Neoforge,
             };
-            let v = installer.loader_versions(kind, &ver).await.unwrap();
-            let version = v.iter().find(|(_, st)| *st).unwrap_or(&v[0]).0.clone();
+            // SMOKE_LOADER_VERSION pins an exact loader build; otherwise the
+            // newest stable one is used.
+            let version = match std::env::var("SMOKE_LOADER_VERSION").ok().as_deref() {
+                Some(pin) if !pin.is_empty() => pin.to_string(),
+                _ => {
+                    let v = installer.loader_versions(kind, &ver).await.unwrap();
+                    v.iter().find(|(_, st)| *st).unwrap_or(&v[0]).0.clone()
+                }
+            };
             eprintln!("loader {name} {version}");
             Loader { kind, version }
         }
@@ -81,7 +88,11 @@ async fn main() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let p = koko_launch::spawn(&ready.command, &ready.env, tx).unwrap();
     let mut log = String::new();
-    let deadline = tokio::time::sleep(std::time::Duration::from_secs(40));
+    let secs: u64 = std::env::var("SMOKE_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(40);
+    let deadline = tokio::time::sleep(std::time::Duration::from_secs(secs));
     tokio::pin!(deadline);
     loop {
         tokio::select! {
@@ -90,7 +101,7 @@ async fn main() {
                 Some(Event::Exited { code }) => { println!("exited: {code:?}"); break; }
                 None => break,
             },
-            _ = &mut deadline => { println!("still running after 40s, stopping"); p.stop(std::time::Duration::from_secs(5)).await; }
+            _ = &mut deadline => { println!("still running after {secs}s, stopping"); p.stop(std::time::Duration::from_secs(5)).await; }
         }
     }
     for h in koko_launch::analyze(&log) {

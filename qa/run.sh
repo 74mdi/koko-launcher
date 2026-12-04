@@ -1,0 +1,93 @@
+#!/bin/sh
+# qa/run.sh <mc-version> [loader] [loader-version]
+# One headless launch test through the real pipeline (koko-core smoke example):
+# install what is missing, launch with a fake offline account under Xvfb with
+# software GL, watch for the main-menu marker, confirm the process stays alive
+# until the deadline with no crash report and no fatal error, screenshot it.
+# Writes qa/results/<id>.log, .png (on marker), and one qa/results/launch.jsonl line.
+set -u
+cd "$(dirname "$0")/.."
+
+V="$1"; LOADER="${2:-vanilla}"; LVER="${3:-}"
+ID="${V}-${LOADER}${LVER:+-$LVER}"
+export KOKO_DATA_DIR="${KOKO_DATA_DIR:-/tmp/qa-data}"
+OUT="qa/results/$ID.log"
+SECS="${QA_SECS:-60}"
+DISPLAY_NUM=77
+
+if [ ! -e "/tmp/.X${DISPLAY_NUM}-lock" ]; then
+  Xvfb ":$DISPLAY_NUM" -screen 0 1024x768x24 >/dev/null 2>&1 &
+  sleep 2
+fi
+
+mkdir -p qa/results
+START=$(date +%s)
+touch "qa/results/.start-$ID"
+
+# NB: an empty SMOKE_LOADER would select NeoForge in the smoke example.
+if [ "$LOADER" = vanilla ]; then
+  env -u SMOKE_LOADER -u SMOKE_LOADER_VERSION LIBGL_ALWAYS_SOFTWARE=1 \
+    DISPLAY=":$DISPLAY_NUM" SMOKE_SECS="$SECS" \
+    timeout $((SECS + 120)) ./target/debug/examples/smoke "$V" "$KOKO_DATA_DIR" \
+    >"$OUT" 2>&1 &
+else
+  env LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=":$DISPLAY_NUM" \
+    SMOKE_LOADER="$LOADER" SMOKE_LOADER_VERSION="$LVER" SMOKE_SECS="$SECS" \
+    timeout $((SECS + 120)) ./target/debug/examples/smoke "$V" "$KOKO_DATA_DIR" \
+    >"$OUT" 2>&1 &
+fi
+PID=$!
+
+MARKER_AT=""
+while kill -0 $PID 2>/dev/null; do
+  if [ -z "$MARKER_AT" ] && grep -qiE 'Created: |Sound engine|atlas' "$OUT" 2>/dev/null; then
+    MARKER_AT=$(( $(date +%s) - START ))
+    DISPLAY=":$DISPLAY_NUM" scrot -o "qa/results/$ID.png" 2>/dev/null || true
+  fi
+  sleep 2
+done
+wait $PID 2>/dev/null
+END=$(date +%s)
+
+STAGE=none
+grep -qiE 'Created: |Sound engine|atlas' "$OUT" && STAGE=menu
+ALIVE=no
+grep -q "still running after" "$OUT" && ALIVE=yes
+CRASH=no
+CRASHDIR="$KOKO_DATA_DIR/instances/smoke/minecraft/crash-reports"
+if [ -d "$CRASHDIR" ] && find "$CRASHDIR" -newer "qa/results/.start-$ID" -name '*.txt' | grep -q .; then
+  CRASH=yes
+fi
+FATAL=no
+grep -qiE 'Exception in thread "main"|A fatal error has been detected' "$OUT" && FATAL=yes
+
+RESULT=fail
+if [ "$STAGE" = menu ] && [ "$ALIVE" = yes ] && [ "$CRASH" = no ] && [ "$FATAL" = no ]; then
+  RESULT=pass
+elif [ "$CRASH" = yes ]; then RESULT=crash
+elif [ "$FATAL" = yes ]; then RESULT=fatal
+elif [ "$STAGE" = menu ]; then RESULT="menu-but-not-alive"
+fi
+
+JAVA=$(sed -n 's/^java: .*(\(.*\))$/\1/p' "$OUT" | head -1)
+JAVAP=$(sed -n 's/^java: \([^ ]*\) .*$/\1/p' "$OUT" | head -1)
+LOADERV=$(sed -n 's/^loader [a-z]* \(.*\)$/\1/p' "$OUT" | head -1)
+CACHE_MB=$(du -sm "$KOKO_DATA_DIR" 2>/dev/null | cut -f1)
+
+python3 - "$ID" "$V" "$LOADER" "$LVER" "$LOADERV" "$RESULT" "$STAGE" "$ALIVE" "$CRASH" "$FATAL" \
+  "$JAVA" "$JAVAP" "$MARKER_AT" "$((END-START))" "$CACHE_MB" <<'PY' >> qa/results/launch.jsonl
+import json, sys
+(id, v, loader, lver, loaderv, result, stage, alive, crash, fatal,
+ java, javap, marker_at, dur, cache) = sys.argv[1:16]
+print(json.dumps({
+  "id": id, "mc": v, "loader": loader,
+  "loader_version": lver or loaderv or None,
+  "result": result, "stage": stage, "alive": alive, "crash_report": crash,
+  "fatal": fatal, "java": java or None, "java_path": javap or None,
+  "marker_secs": int(marker_at) if marker_at else None,
+  "duration_secs": int(dur), "cache_mb": int(cache),
+}))
+PY
+
+rm -f "qa/results/.start-$ID"
+echo "$ID: $RESULT (stage=$STAGE alive=$ALIVE crash=$CRASH fatal=$FATAL java=$JAVA marker=${MARKER_AT:-none}s)"
