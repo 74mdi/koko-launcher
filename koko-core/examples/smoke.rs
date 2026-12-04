@@ -69,7 +69,14 @@ async fn main() {
         i
     } else {
         let mut cfg = InstanceConfig::new("smoke", &ver, loader);
-        cfg.max_mem_mb = Some(512);
+        // 512MB default keeps two parallel lanes inside the QA box's 2GB;
+        // SMOKE_MEM_MB raises the cap for serial retries of OOM failures.
+        cfg.max_mem_mb = Some(
+            std::env::var("SMOKE_MEM_MB")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(512),
+        );
         match Instance::list(&layout.instances())
             .into_iter()
             .flatten()
