@@ -657,8 +657,13 @@ pub async fn verify_file(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e.into()),
     };
+    // A stated size is a cheap pre-check, never proof: manifests sometimes
+    // record a size that is off by a byte while the real file hashes fine
+    // (seen in the wild with a Modrinth pack index). When a hash is present
+    // it is the authority, so a size mismatch only short-circuits when
+    // there is no hash to check against.
     if let Some(s) = size {
-        if meta.len() != s {
+        if meta.len() != s && hash.is_none() {
             return Ok(false);
         }
     }

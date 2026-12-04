@@ -342,3 +342,27 @@ fn duplicate_destinations_are_deduped() {
     assert_eq!(out[0].dest.to_str().unwrap(), "/a/x.jar");
     assert_eq!(out[1].dest.to_str().unwrap(), "/b/y.jar");
 }
+
+#[tokio::test]
+async fn hash_wins_over_a_wrong_stated_size() {
+    // A Modrinth pack index in the wild recorded fileSize off by one byte
+    // while the served file hashed exactly right. The hash is the authority.
+    let b = b"hello".to_vec();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("f.jar");
+    std::fs::write(&p, &b).unwrap();
+    let hash = Hash::Sha1(sha1_hex(&b));
+    assert!(verify_file(&p, Some(&hash), Some(b.len() as u64 + 1))
+        .await
+        .unwrap());
+    // A real hash mismatch still fails, size regardless.
+    std::fs::write(&p, b"hellp").unwrap();
+    assert!(!verify_file(&p, Some(&hash), Some(b.len() as u64 + 1))
+        .await
+        .unwrap());
+    // With no hash the size check still guards.
+    assert!(!verify_file(&p, None, Some(b.len() as u64 + 1))
+        .await
+        .unwrap());
+    assert!(verify_file(&p, None, Some(b.len() as u64)).await.unwrap());
+}
