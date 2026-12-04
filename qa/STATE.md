@@ -2,6 +2,7 @@
 - Branch: overnight/2026-12-04 (never push to main)
 - Now: Phase 1 vanilla sweep RUNNING (setsid sh qa/batch.sh qa/results/phase1.list)
 - Results: qa/results/launch.jsonl (append), logs qa/results/<id>.log, shots qa/results/<id>.png
+- Pre-1.13 no-marker-alive rows are terminal (batch.sh skips them; no marker exists to wait for)
 - Next: when phase1.list exhausts, re-run batch.sh on phase1.list (retries non-passes, max 3),
   then phase1b.list, then phase2-*.list (OLDEST/RECOMMENDED resolution implemented in smoke.rs)
 - Old-era classification: no marker + alive + no crash/fatal => no-marker-alive (screenshot checked non-blank)
