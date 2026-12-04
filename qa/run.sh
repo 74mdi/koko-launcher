@@ -12,7 +12,7 @@ V="$1"; LOADER="${2:-vanilla}"; LVER="${3:-}"
 ID="${V}-${LOADER}${LVER:+-$LVER}"
 export KOKO_DATA_DIR="${KOKO_DATA_DIR:-/tmp/qa-data}"
 OUT="qa/results/$ID.log"
-SECS="${QA_SECS:-60}"
+SECS="${QA_SECS:-180}"
 DISPLAY_NUM=${QA_DISPLAY:-77}
 
 # the lock file outlives a killed Xvfb (process-group cleanup); check liveness
@@ -46,6 +46,15 @@ while kill -0 $PID 2>/dev/null; do
     MARKER_AT=$(( $(date +%s) - START ))
     DISPLAY=":$DISPLAY_NUM" scrot -o "qa/results/$ID.png" 2>/dev/null || true
   fi
+  # Menu reached: 10s more of stability, then stop the game ourselves. Modern
+  # versions need well over 60s to reach the menu under software GL, so the
+  # outer cap (SECS, now 180) only bounds how long we wait for the marker.
+  if [ -n "$MARKER_AT" ] && [ $(( $(date +%s) - START )) -ge $(( MARKER_AT + 10 )) ]; then
+    SPID=$(pgrep -P $PID | head -1)
+    [ -n "$SPID" ] && kill -TERM -- -"$SPID" 2>/dev/null
+    echo "run.sh: marker reached, game still alive ${MARKER_AT}s in plus 10s grace, stopping" >> "$OUT"
+    break
+  fi
   sleep 2
 done
 wait $PID 2>/dev/null
@@ -54,7 +63,7 @@ END=$(date +%s)
 STAGE=none
 grep -qiE 'Created: |Sound engine|atlas' "$OUT" && STAGE=menu
 ALIVE=no
-grep -q "still running after" "$OUT" && ALIVE=yes
+grep -qE "still running after|game still alive" "$OUT" && ALIVE=yes
 CRASH=no
 # Only this run's instance counts: parallel lanes share the data dir and their
 # crash reports would poison this result. The launch command line in the log

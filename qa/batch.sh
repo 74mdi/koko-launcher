@@ -17,6 +17,13 @@ while IFS= read -r line; do
       continue
     fi
   fi
-  sh qa/run.sh "$@" >> qa/results/batch.log 2>&1
+  # Old-era versions never print a menu marker: cap them lower so they do not
+  # burn the full modern-era wait. sort -V orders 1.5.2 < 1.13 < 26.x.
+  OLDEST=$(printf '%s\n1.13\n' "$1" | sort -V | head -1)
+  if [ "$OLDEST" = "$1" ] && [ "$1" != "1.13" ]; then
+    QA_SECS=75 sh qa/run.sh "$@" >> qa/results/batch.log 2>&1
+  else
+    sh qa/run.sh "$@" >> qa/results/batch.log 2>&1
+  fi
 done < "$LIST"
 echo "BATCH_DONE $LIST" >> qa/results/batch.log
