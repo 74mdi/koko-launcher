@@ -50,8 +50,8 @@ while kill -0 $PID 2>/dev/null; do
   # versions need well over 60s to reach the menu under software GL, so the
   # outer cap (SECS, now 180) only bounds how long we wait for the marker.
   if [ -n "$MARKER_AT" ] && [ $(( $(date +%s) - START )) -ge $(( MARKER_AT + 10 )) ]; then
-    SPID=$(pgrep -P $PID | head -1)
-    [ -n "$SPID" ] && kill -TERM -- -"$SPID" 2>/dev/null
+    # timeout puts itself and the managed tree in a process group led by $PID.
+    kill -TERM -- -"$PID" 2>/dev/null
     echo "run.sh: marker reached, game still alive ${MARKER_AT}s in plus 10s grace, stopping" >> "$OUT"
     break
   fi
