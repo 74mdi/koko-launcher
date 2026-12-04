@@ -56,15 +56,28 @@ async fn main() {
         }
         None => Loader::default(),
     };
-    let mut cfg = InstanceConfig::new("smoke", &ver, loader);
-    cfg.max_mem_mb = Some(512);
-    let inst = match Instance::list(&layout.instances())
-        .into_iter()
-        .flatten()
-        .find(|i| i.config.mc_version == ver && i.config.loader.kind == cfg.loader.kind)
-    {
-        Some(i) => i,
-        None => Instance::create(&layout.instances(), cfg).unwrap(),
+    let inst = if let Ok(name) = std::env::var("SMOKE_INSTANCE") {
+        // Launch an existing instance by name (e.g. an imported modpack), with
+        // its own MC version and loader. Memory is still capped for the QA box.
+        let i = Instance::list(&layout.instances())
+            .into_iter()
+            .flatten()
+            .find(|i| i.config.name == name)
+            .unwrap_or_else(|| panic!("no instance named {name}"));
+        let mut i = i;
+        i.config.max_mem_mb = Some(1024);
+        i
+    } else {
+        let mut cfg = InstanceConfig::new("smoke", &ver, loader);
+        cfg.max_mem_mb = Some(512);
+        match Instance::list(&layout.instances())
+            .into_iter()
+            .flatten()
+            .find(|i| i.config.mc_version == ver && i.config.loader.kind == cfg.loader.kind)
+        {
+            Some(i) => i,
+            None => Instance::create(&layout.instances(), cfg).unwrap(),
+        }
     };
     let account = Account {
         name: "Smoke".into(),
