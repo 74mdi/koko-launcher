@@ -29,7 +29,7 @@ for MC in $(echo "$MCS" | tr ',' ' '); do
     fi
     # launch just this mod: fresh instance dir would be slow; launch the
     # accumulating instance and name the row after the mod just added.
-    QA_SECS=${QA_SECS:-240} sh qa/run.sh "$MC" instance "$INST" >> qa/results/batch.log 2>&1
+    QA_SECS=${QA_SECS:-420} sh qa/run.sh "$MC" instance "$INST" >> qa/results/batch.log 2>&1
     cp "qa/results/$MC-instance-$INST.log" "qa/results/p3-launch-$INST-$slug.log" 2>/dev/null || true
     cp "qa/results/$MC-instance-$INST.cmd" "qa/results/p3-launch-$INST-$slug.cmd" 2>/dev/null || true
     LAST=$(grep "\"id\": \"$MC-instance-$INST\"" qa/results/launch.jsonl | tail -1)
