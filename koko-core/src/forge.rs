@@ -665,3 +665,104 @@ mod jar_mod_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// FML relaunch libraries for jar-mod-era forge (MC 1.4.4-1.5.2), with the
+/// sha1 FML itself verifies against. FML downloads these from
+/// files.minecraftforge.net at first launch; that host is gone, so the game
+/// process stays alive but never starts. MultiMC's mirror carries the same
+/// files (verified byte-identical against FML's expected sha1); Prism's is
+/// the fallback.
+const FML_LIBS_1_4: &[(&str, &str)] = &[
+    ("argo-2.25.jar", "bb672829fde76cb163004752b86b0484bd0a7f4b"),
+    (
+        "asm-all-4.0.jar",
+        "98308890597acb64047f7e896638e0d98753ae82",
+    ),
+    (
+        "bcprov-jdk15on-147.jar",
+        "b6f5d9926b0afbde9f4dbe3db88c5247be7794bb",
+    ),
+    (
+        "guava-12.0.1.jar",
+        "b8e78b9af7bf45900e14c6f958486b6ca682195f",
+    ),
+];
+const FML_LIBS_1_5: &[(&str, &str)] = &[
+    (
+        "argo-small-3.2.jar",
+        "58912ea2858d168c50781f956fa5b59f0f7c6b51",
+    ),
+    (
+        "asm-all-4.1.jar",
+        "054986e962b88d8660ae4566475658469595ef58",
+    ),
+    (
+        "bcprov-jdk15on-148.jar",
+        "960dea7c9181ba0b17e8bab0c06a43f0a5f04e65",
+    ),
+    (
+        "guava-14.0-rc3.jar",
+        "931ae21fa8014c3ce686aaa621eae565fefb1a6a",
+    ),
+    (
+        "scala-library.jar",
+        "458d046151ad179c85429ed7420ffb1eaf6ddf85",
+    ),
+];
+const FML_LIB_MIRRORS: &[&str] = &[
+    "https://files.multimc.org/fmllibs",
+    "https://files.prismlauncher.org/fmllibs",
+];
+
+/// Pre-seed `<game>/lib` with the FML relaunch libraries for jar-mod-era
+/// forge. Files already present with the right sha1 are left alone (the
+/// downloader skips them). Other versions need nothing.
+pub async fn ensure_fml_libs(dl: &Downloader, game_dir: &Path, mc: &str) -> Result<(), CoreError> {
+    let libs = if mc.starts_with("1.3.") || mc.starts_with("1.4.") {
+        FML_LIBS_1_4
+    } else if mc.starts_with("1.5") {
+        FML_LIBS_1_5
+    } else {
+        return Ok(());
+    };
+    let dir = game_dir.join("lib");
+    std::fs::create_dir_all(&dir)?;
+    for (name, sha1) in libs {
+        let dest = dir.join(name);
+        let mut got = false;
+        let mut last = None;
+        for base in FML_LIB_MIRRORS {
+            let job = Job::new(format!("{base}/{name}"), &dest).sha1(*sha1);
+            match dl.run(vec![job], None).await {
+                Ok(_) => {
+                    got = true;
+                    break;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        if !got {
+            let _ = std::fs::remove_file(&dest);
+            return Err(CoreError::Invalid(format!(
+                "could not fetch FML library {name}: {}",
+                last.map(|e| e.to_string()).unwrap_or_default()
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod fml_libs_tests {
+    #[test]
+    fn fml_lib_pins_are_sha1() {
+        for (name, sha1) in super::FML_LIBS_1_4.iter().chain(super::FML_LIBS_1_5) {
+            assert!(name.ends_with(".jar"));
+            assert_eq!(sha1.len(), 40);
+            assert!(sha1.chars().all(|c| c.is_ascii_hexdigit()));
+        }
+        assert!(super::FML_LIB_MIRRORS
+            .iter()
+            .all(|m| m.starts_with("https://")));
+    }
+}

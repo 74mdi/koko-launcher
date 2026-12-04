@@ -84,6 +84,9 @@ if find "$SCAN" -path '*/crash-reports/*.txt' -newer "qa/results/.start-$ID" 2>/
 fi
 FATAL=no
 grep -qiE 'Exception in thread "main"|A fatal error has been detected' "$OUT" && FATAL=yes
+# FML 1.4.4-1.5.2 with unreachable relaunch libs stays alive but never starts
+# the game: alive must not count as good here.
+grep -q "errors during initial FML setup" "$OUT" && FATAL=yes
 
 RESULT=fail
 if [ "$STAGE" = menu ] && [ "$ALIVE" = yes ] && [ "$CRASH" = no ] && [ "$FATAL" = no ]; then

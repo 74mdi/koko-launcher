@@ -253,6 +253,12 @@ pub async fn prepare(
         extra_jvm.push("-Dfml.ignoreInvalidMinecraftCertificates=true".into());
     }
 
+    // Jar-mod-era FML (MC 1.4.4-1.5.2) bootstraps its relaunch libraries
+    // from a dead host and then hangs; seed them from a mirror instead.
+    if cfg.loader.kind == crate::LoaderKind::Forge {
+        crate::forge::ensure_fml_libs(&installer.dl, &inst.game_dir(), &cfg.mc_version).await?;
+    }
+
     let mut sys_notes = Vec::new();
     if cfg!(target_os = "linux") && (cfg.system_glfw || cfg.system_openal) {
         let (f, n) = crate::wrappers::system_lib_flags(
