@@ -78,6 +78,14 @@ fn path_str(p: &Path) -> String {
     p.display().to_string()
 }
 
+/// File stem of the client jar, the last classpath entry.
+fn client_jar_stem(classpath: &[std::path::PathBuf]) -> Option<String> {
+    classpath
+        .last()
+        .and_then(|p| p.file_stem())
+        .map(|s| s.to_string_lossy().into_owned())
+}
+
 fn substitute(s: &str, vars: &HashMap<&str, String>) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -182,7 +190,24 @@ pub fn build(spec: &LaunchSpec, host: &Env) -> Result<LaunchCommand, LaunchError
     match modern {
         Some(a) => {
             for x in &a.jvm {
-                jvm.extend(x.resolve(&env).into_iter().map(|s| substitute(&s, &vars)));
+                jvm.extend(x.resolve(&env).into_iter().map(|s| {
+                    let s = substitute(&s, &vars);
+                    // ignoreList pattern-matches jar file names on the
+                    // classpath, and koko ships the client jar under the
+                    // vanilla version's name. Substituting the loader's id
+                    // here (1.20.1-forge-47.4.28.jar) never matches, so
+                    // SecureJarHandler module-izes the client jar and forge
+                    // dies with a ResolutionException. Renaming the jar
+                    // instead breaks 1.6-era FML, which wants <mc>.jar.
+                    if s.starts_with("-DignoreList=") {
+                        if let Some(stem) = client_jar_stem(&spec.classpath) {
+                            if stem != v.id {
+                                return s.replace(&format!("{}.jar", v.id), &format!("{stem}.jar"));
+                            }
+                        }
+                    }
+                    s
+                }));
             }
             for x in &a.game {
                 game.extend(x.resolve(&env).into_iter().map(|s| substitute(&s, &vars)));
@@ -247,7 +272,7 @@ mod tests {
     use super::*;
     use koko_meta::rules::Os;
 
-    fn host() -> Env {
+    pub(crate) fn host() -> Env {
         Env {
             os: Os::Linux,
             arch: "x86_64".into(),
@@ -255,7 +280,7 @@ mod tests {
         }
     }
 
-    fn spec(version: &str) -> LaunchSpec {
+    pub(crate) fn spec(version: &str) -> LaunchSpec {
         LaunchSpec {
             java: "/usr/bin/java".into(),
             version: VersionJson::parse(version).unwrap(),
@@ -359,5 +384,30 @@ mod tests {
         let shown = c.display_redacted("tok");
         assert!(!shown.contains("tok "));
         assert!(shown.contains("--accessToken ***"));
+    }
+}
+
+#[cfg(test)]
+mod ignorelist_tests {
+    use super::*;
+
+    #[test]
+    fn ignorelist_matches_the_client_jar_on_disk() {
+        let json = r#"{"id":"1.20.1-forge-47.4.28","mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher",
+          "arguments":{"game":[],"jvm":["-DignoreList=bootstraplauncher,${version_name}.jar","-cp","${classpath}"]}}"#;
+        let mut s = super::tests::spec(json);
+        s.classpath = vec![
+            std::path::PathBuf::from(
+                "/data/libraries/cpw/mods/bootstraplauncher/1.1.2/bootstraplauncher-1.1.2.jar",
+            ),
+            std::path::PathBuf::from("/data/versions/1.20.1/1.20.1.jar"),
+        ];
+        let c = build(&s, &super::tests::host()).unwrap();
+        let il = c
+            .args
+            .iter()
+            .find(|a| a.starts_with("-DignoreList="))
+            .unwrap();
+        assert_eq!(il, "-DignoreList=bootstraplauncher,1.20.1.jar");
     }
 }

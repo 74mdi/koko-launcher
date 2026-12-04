@@ -79,21 +79,6 @@ struct LoaderVer {
     stable: bool,
 }
 
-/// Give the client jar the version's own name with a hard link (same bytes,
-/// no extra disk), falling back to a copy across filesystems.
-fn link_client_for_version(
-    client_path: &std::path::Path,
-    launch_client: &std::path::Path,
-) -> Result<(), CoreError> {
-    if let Some(dir) = launch_client.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    if !launch_client.exists() && std::fs::hard_link(client_path, launch_client).is_err() {
-        std::fs::copy(client_path, launch_client)?;
-    }
-    Ok(())
-}
-
 /// Semver-ish ordering key for loader versions: numeric parts first, then a
 /// prerelease tag sorts before the same version without one (0.20.0-beta.9 <
 /// 0.20.0 < 0.20.1).
@@ -350,19 +335,7 @@ impl Installer {
                 .sha1(&client.sha1)
                 .size(client.size),
         );
-        // The official launcher names the client jar after the version that
-        // owns the JSON, and loader configs pattern-match that name: forge's
-        // -DignoreList ends with ${version_name}.jar. Launching forge with
-        // the jar named after vanilla (1.20.1.jar) let SecureJarHandler
-        // module-ize it as _1._20._1, conflicting with forge's minecraft
-        // module (ResolutionException at startup). Give the jar the
-        // version's own name; linked into place after the download below.
-        let launch_client = if version.id != vanilla_id {
-            self.layout.version_jar(&version.id)
-        } else {
-            client_path.clone()
-        };
-        classpath.push(launch_client.clone());
+        classpath.push(client_path);
 
         let mut logging_config = None;
         if let Some(l) = version.logging.as_ref().and_then(|l| l.client.as_ref()) {
@@ -414,10 +387,6 @@ impl Installer {
         }
 
         self.dl.run(jobs, on_progress).await.map_err(dl)?;
-
-        if launch_client != client_path {
-            link_client_for_version(&client_path, &launch_client)?;
-        }
 
         let legacy_assets_dir = if index.map_to_resources || index.is_virtual {
             let target = if index.map_to_resources {
@@ -477,22 +446,5 @@ mod tests {
             v,
             vec!["0.24.0", "0.23.1", "0.20.0", "0.20.0-beta.9", "0.19.2"]
         );
-    }
-}
-
-#[cfg(test)]
-mod client_link_tests {
-    #[test]
-    fn version_named_client_hard_links_the_vanilla_jar() {
-        let dir = std::env::temp_dir().join(format!("koko-link-{}", std::process::id()));
-        let vanilla = dir.join("versions/1.20.1/1.20.1.jar");
-        let forge = dir.join("versions/1.20.1-forge-47.4.28/1.20.1-forge-47.4.28.jar");
-        std::fs::create_dir_all(vanilla.parent().unwrap()).unwrap();
-        std::fs::write(&vanilla, b"client").unwrap();
-        super::link_client_for_version(&vanilla, &forge).unwrap();
-        assert_eq!(std::fs::read(&forge).unwrap(), b"client");
-        // A second install is a no-op, not an error.
-        super::link_client_for_version(&vanilla, &forge).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
