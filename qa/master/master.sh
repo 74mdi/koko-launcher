@@ -37,7 +37,12 @@ for i in $(seq 1 72); do
 done
 [ $MENU = 0 ] && { echo "{\"id\":\"$ID\",\"result\":\"fail\",\"stage\":\"menu-wait\"}" >> "$RES/master.jsonl"; kill -TERM -$PID 2>/dev/null; exit 1; }
 sleep 5
-cl() { DISPLAY=":$DISP" xdotool mousemove "$1" "$2" click 1; }
+cl() {
+  # slow click: old LWJGL2 versions poll per-frame and drop instant synthetic clicks
+  DISPLAY=":$DISP" xdotool mousemove "$1" "$2" mousedown 1
+  sleep 0.4
+  DISPLAY=":$DISP" xdotool mouseup 1
+}
 if [ $OLD = 0 ]; then
   cl 512 590            # first-run accessibility Continue (1.18+), no-op at title
   sleep 3
