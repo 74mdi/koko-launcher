@@ -131,8 +131,16 @@
       <button class:on={osNow === id} onclick={() => (cmdOs = id)}>{label}</button>
     {/each}
   </p>
-  <pre class="cmd">{plan.cmd}</pre>
-  <p class="picker"><button onclick={copyCmd}>{copiedCmd ? 'copied' : 'copy command'}</button></p>
+  <div class="cmdwrap">
+    <pre class="cmd">{plan.cmd}</pre>
+    <button class="copyicon" class:done={copiedCmd} onclick={copyCmd} aria-label={copiedCmd ? 'Copied' : 'Copy command'} title={copiedCmd ? 'Copied' : 'Copy'}>
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" aria-hidden="true">
+        <g class="i-copy"><rect x="5.5" y="5.5" width="8" height="8"/><path d="M10.5 5.5V2.5h-8v8h3"/></g>
+        <path class="i-check" d="M3 8.5l3.5 3.5L13 4.5" pathLength="1"/>
+      </svg>
+    </button>
+    <span class="sr" role="status">{copiedCmd ? 'Copied' : ''}</span>
+  </div>
   {#if plan.asset}
     <p class="dim">
       Will download <strong>{plan.asset.file}</strong> ({release.tag}, {formatSize(plan.asset.size)}), check its SHA-256 against

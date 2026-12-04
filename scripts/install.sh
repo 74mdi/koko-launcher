@@ -10,6 +10,7 @@
 #   --version X.Y.Z   install that release instead of the latest
 #   --method M        auto (default), deb, rpm, tarball, appimage, flatpak, dmg
 #   --prefix DIR      where tarball/appimage installs go (default ~/.local)
+#   --force           reinstall even when this version is already installed
 #   --dry-run         print what would happen, change nothing
 #   -h, --help
 #
@@ -23,14 +24,17 @@ VERSION=""
 METHOD="auto"
 PREFIX="${HOME:-/tmp}/.local"
 DRY=0
+FORCE=0
+EXPLICIT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --version) VERSION="${2#v}"; shift 2 ;;
+    --version) VERSION="${2#v}"; EXPLICIT=1; shift 2 ;;
+    --force) FORCE=1; shift ;;
     --method) METHOD="$2"; shift 2 ;;
     --prefix) PREFIX="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,17p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'koko-install: unknown option %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -100,9 +104,27 @@ else
   die "unsupported OS: $OS" "On Windows download the installer from https://github.com/$REPO/releases/latest"
 fi
 
+# ---------- is Koko already installed? ----------
+vercmp() { # vercmp A B -> prints -1, 0 or 1 (numeric X.Y.Z, extra suffixes ignored)
+  awk -v a="$1" -v b="$2" 'BEGIN{na=split(a,x,/[^0-9]+/);nb=split(b,y,/[^0-9]+/);n=(na>nb?na:nb);for(i=1;i<=n;i++){p=x[i]+0;q=y[i]+0;if(p<q){print -1;exit}if(p>q){print 1;exit}}print 0}'
+}
+OLD=""; OWNER=""
+for b in "$PREFIX/bin/koko" "$(command -v koko 2>/dev/null || true)"; do
+  if [ -n "$b" ] && [ -x "$b" ]; then
+    v=$("$b" --version 2>/dev/null | sed -n '1s/^koko \([0-9][0-9.]*\).*/\1/p' || true)
+    if [ -n "$v" ]; then OLD="$v"; break; fi
+  fi
+done
+if [ -n "$OLD" ] && [ "$OS" = Linux ]; then
+  if have dpkg && dpkg -s koko-launcher >/dev/null 2>&1; then OWNER=deb
+  elif have rpm && rpm -q koko-launcher >/dev/null 2>&1; then OWNER=rpm
+  elif [ -d "$PREFIX/opt/koko-launcher" ]; then OWNER=tarball; fi
+fi
+
 # ---------- pick the method ----------
 can_root() { [ "$(id -u)" = 0 ] || have sudo; }
-if [ "$METHOD" = auto ]; then
+if [ "$METHOD" = auto ] && [ -n "$OWNER" ]; then METHOD="$OWNER"   # update the way it was installed
+elif [ "$METHOD" = auto ]; then
   if [ "$OS" = Darwin ]; then METHOD=dmg
   elif [ "$FAMILY" = debian ] && have apt-get && can_root; then METHOD=deb
   elif [ "$FAMILY" = fedora ] && { have dnf || have yum; } && can_root; then METHOD=rpm
@@ -125,6 +147,17 @@ if [ -z "$VERSION" ]; then
   case "$VERSION" in [0-9]*) ;; *) die "could not find the latest release" "Check your network, or pass --version X.Y.Z." ;; esac
 fi
 TAG="v$VERSION"
+CHANGE=""
+if [ -n "$OLD" ]; then
+  c=$(vercmp "$OLD" "$VERSION")
+  if [ "$c" = 0 ] && [ "$FORCE" = 0 ] && [ "$DRY" = 0 ]; then
+    done_line "${OK}ok${RST} Koko Launcher $OLD is already up to date. Use --force to reinstall."; exit 0
+  fi
+  if [ "$c" = 1 ] && [ "$EXPLICIT" = 0 ] && [ "$FORCE" = 0 ] && [ "$DRY" = 0 ]; then
+    done_line "${OK}ok${RST} Koko Launcher $OLD is newer than the latest release ($VERSION). Nothing to do."; exit 0
+  fi
+  CHANGE="$OLD -> $VERSION"
+fi
 if [ -n "${KOKO_BASE_URL:-}" ]; then DL="$BASE/$TAG"; else DL="$BASE/download/$TAG"; fi
 
 case "$METHOD" in
@@ -143,6 +176,7 @@ esac
 
 if [ "$DRY" = 1 ]; then
   printf 'system:   %s (%s), family=%s, cpu=%s\n' "$OS" "$DISTRO_NAME" "${FAMILY:-none}" "$ARCH"
+  if [ -n "$OLD" ]; then printf 'existing: %s%s (will change to %s)\n' "$OLD" "${OWNER:+, installed as $OWNER}" "$VERSION"; else printf 'existing: none\n'; fi
   printf 'method:   %s\n' "$METHOD"
   printf 'download: %s/%s\n' "$DL" "$FILE"
   printf 'verify:   sha256 from %s/SHA256SUMS\n' "$DL"
@@ -180,19 +214,19 @@ while kill -0 "$CURL_PID" 2>/dev/null; do
   rate=$(awk -v b="$cur" -v n="$now" -v s="$start" 'BEGIN{e=(n-s)/1e9; if(e<0.5)e=0.5; printf "%.1f", b/e/1048576}')
   if [ "$size" -gt 0 ]; then
     pct=$((cur * 100 / size)); [ "$pct" -gt 100 ] && pct=100
-    status "koko $VERSION  $(bar $pct) $(printf '%3d' $pct)%  $(mb "$cur")/$(mb "$size") MB  ${rate} MB/s"
+    status "koko ${CHANGE:-$VERSION}  $(bar $pct) $(printf '%3d' $pct)%  $(mb "$cur")/$(mb "$size") MB  ${rate} MB/s"
   else
-    status "koko $VERSION  downloading $(mb "$cur") MB  ${rate} MB/s"
+    status "koko ${CHANGE:-$VERSION}  downloading $(mb "$cur") MB  ${rate} MB/s"
   fi
   sleep 0.2
 done
 if wait "$CURL_PID"; then CURL_PID=""; else
   CURL_PID=""; die "download failed: $DL/$FILE" "$(cat "$TMP/curl.err" 2>/dev/null)"
 fi
-status "koko $VERSION  $(bar 100) 100%  $(mb "$(wc -c < "$TMP/$FILE" | tr -d ' ')") MB"
+status "koko ${CHANGE:-$VERSION}  $(bar 100) 100%  $(mb "$(wc -c < "$TMP/$FILE" | tr -d ' ')") MB"
 
 # ---------- verify ----------
-status "koko $VERSION  ${DIM}verifying sha256...${RST}"
+status "koko ${CHANGE:-$VERSION}  ${DIM}verifying sha256...${RST}"
 curl -fsSL -o "$TMP/SHA256SUMS" "$DL/SHA256SUMS" 2>/dev/null || die "could not fetch SHA256SUMS" "Refusing to install an unverified file."
 want=$(awk -v f="$FILE" '$2==f || $2=="*"f {print $1; exit}' "$TMP/SHA256SUMS")
 [ -n "$want" ] || die "$FILE is not listed in SHA256SUMS" "Refusing to install an unverified file."
@@ -216,7 +250,7 @@ as_root() {
 }
 run_logged() { # run_logged DESC cmd... ; keeps the one line, shows the log only on failure
   d="$1"; shift
-  status "koko $VERSION  ${DIM}$d...${RST}"
+  status "koko ${CHANGE:-$VERSION}  ${DIM}$d...${RST}"
   if ! "$@" >"$TMP/install.log" 2>&1; then
     if [ "$TTY" = 1 ]; then printf '\r%s' "$CLR" >&2; fi
     tail -n 20 "$TMP/install.log" >&2
@@ -237,7 +271,7 @@ case "$METHOD" in
     WHERE="/usr/bin" ;;
   tarball)
     dest="$PREFIX/opt/koko-launcher"; mkdir -p "$PREFIX/bin" "$dest"
-    status "koko $VERSION  ${DIM}unpacking to $dest...${RST}"
+    status "koko ${CHANGE:-$VERSION}  ${DIM}unpacking to $dest...${RST}"
     rm -rf "$dest.new"; mkdir -p "$dest.new"
     tar -xzf "$TMP/$FILE" -C "$dest.new" || die "could not unpack the tarball"
     [ -x "$dest.new/koko" ] || die "the tarball has no koko binary"
@@ -263,7 +297,8 @@ case "$METHOD" in
     WHERE="$HOME/Applications" ;;
 esac
 
-done_line "${OK}ok${RST} Koko Launcher $VERSION installed ($METHOD, $DISTRO_NAME $ARCH) in $WHERE"
+if [ -n "$OLD" ]; then VERB="updated $OLD -> $VERSION"; else VERB="$VERSION installed"; fi
+done_line "${OK}ok${RST} Koko Launcher $VERB ($METHOD, $DISTRO_NAME $ARCH) in $WHERE"
 case "$METHOD" in
   tarball|appimage)
     case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) printf 'Add %s/bin to your PATH to run it by name.\n' "$PREFIX" >&2 ;; esac ;;
