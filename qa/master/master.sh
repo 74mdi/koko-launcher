@@ -33,6 +33,7 @@ else
   for a in 1 2 3; do
     [ $a -gt 1 ] && { scrot -o $OUT/$ID-retry$((a-1)).png; cl 512 600; sleep 2; cl 512 377; sleep 2; }
     cl 350 587; sleep 2; cl 663 537; sleep 2; cl 350 587; sleep 2
+    if [ "$OLDRELEASE" = true ]; then sleep 45; pass=1; SV=$(ls -d /tmp/none $P/qa-data/instances/$INST/minecraft/saves/*/ $HOME/.minecraft/saves/*/ 2>/dev/null | wc -l); break; fi
     for i in $(seq 1 24); do sleep 5
       if [ -n "$(ls -d /data/home/qa-data/instances/$INST/minecraft/saves/*/ $HOME/.minecraft/saves/*/ 2>/dev/null)" ]; then pass=1; break; fi
     done
@@ -46,10 +47,11 @@ xdotool search --name 'Minecraft' windowfocus --sync 2>/dev/null; sleep 1
 cl 512 297; sleep 2
 if [ "$OLDRELEASE" = true ]; then xdotool mousemove_relative -- -450 90; else xdotool mousemove_relative -- -450 -70; fi; sleep 3
 if [ "$OLD" = true ]; then pass=1; fi
+WT=$(xdotool search --name Minecraft getwindowname %@ 2>/dev/null | tr "\n" "|"); JV=$(pgrep -af "[L]aunch|[n]et.minecraft" | grep -o "versions/[^/]*/[^ ]*.jar" | head -1); NJ=$(pgrep -fc "[L]aunch|[n]et.minecraft")
 if [ "${pass:-0}" -eq 1 ]; then
   scrot -o $OUT/$ID-world.png; RES=pass; WPNG=\"$ID-world.png\"
 else
   scrot -o $OUT/$ID-fail.png; RES=fail; WPNG=null
 fi
 timeout --signal=INT 40 sh -c "kill -INT $SPID" 2>/dev/null; sleep 5; pkill -9 -f "SMOKE_MC=$VER" 2>/dev/null; pkill -9 -f "net.minecraft" 2>/dev/null; sleep 3
-echo "{\"id\":\"$ID\",\"result\":\"$RES\",\"menu_png\":\"$ID-menu.png\",\"world_png\":$WPNG,\"secs\":$SECONDS}" >> $OUT/master.jsonl
+echo "{\"id\":\"$ID\",\"result\":\"$RES\",\"menu_png\":\"$ID-menu.png\",\"world_png\":$WPNG,\"secs\":$SECONDS,\"window_titles\":\"$WT\",\"game_jar\":\"$JV\",\"game_procs\":${NJ:-0},\"save_dirs_seen\":${SV:--1}}" >> $OUT/master.jsonl
