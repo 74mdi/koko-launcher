@@ -27,7 +27,10 @@ START=$(date +%s)
 touch "qa/results/.start-$ID"
 
 # NB: an empty SMOKE_LOADER would select NeoForge in the smoke example.
-if [ "$LOADER" = vanilla ]; then
+if [ "$LOADER" = instance ]; then
+  # LVER carries the instance name; it keeps its own MC version and loader.
+  env LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=":$DISPLAY_NUM"     SMOKE_INSTANCE="$LVER" SMOKE_SECS="$SECS"     timeout $((SECS + 120)) ./target/debug/examples/smoke "$V" "$KOKO_DATA_DIR"     >"$OUT" 2>&1 &
+elif [ "$LOADER" = vanilla ]; then
   env -u SMOKE_LOADER -u SMOKE_LOADER_VERSION LIBGL_ALWAYS_SOFTWARE=1 \
     DISPLAY=":$DISPLAY_NUM" SMOKE_SECS="$SECS" \
     timeout $((SECS + 120)) ./target/debug/examples/smoke "$V" "$KOKO_DATA_DIR" \

@@ -1,0 +1,5 @@
+qa/meta/packs/
+qa/results/.start-*
+qa/results/.attempts-*
+qa/results/.pass-*
+qa/results/*.png
